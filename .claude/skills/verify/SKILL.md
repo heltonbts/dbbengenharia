@@ -1,56 +1,45 @@
 ---
 name: verify
-description: Como rodar e verificar o app de notas (Next.js + Prisma + Neon) de ponta a ponta.
+description: Como rodar e verificar o app de tarefas (Next.js + Prisma + Neon, login de 4 usuários) de ponta a ponta.
 ---
 
-# Verificar o app de notas
+# Verificar o app de tarefas
 
-App Next.js 16 (App Router, Turbopack) com Prisma 7 + Postgres (Neon). Notas via server actions em `src/app/actions.ts` (createNote, updateNote, deleteNote), página SSR dinâmica em `/`.
+App Next.js 16 (App Router, Turbopack) com Prisma 7 + Postgres (Neon) e auth própria (JWT em cookie `session`, jose + bcryptjs). Usuários seed: daniel (ADMIN 👑), leonardo, guilherme, david — senha `1234`. Três abas: Minhas tarefas / Tarefas globais / Anotações pessoais. Server actions em `src/app/actions.ts`.
 
 ## Subir
 
 ```bash
-npm run dev > /tmp/dev.log 2>&1 &   # porta 3000; precisa de .env com DATABASE_URL/DIRECT_URL
-curl -s http://localhost:3000 | grep "Criar uma nota"   # pronto quando responder
+npm run dev > /tmp/dev.log 2>&1 &   # porta 3000; precisa de .env (DATABASE_URL, DIRECT_URL, SESSION_SECRET)
+curl -s http://localhost:3000/login | grep "Quem é você"   # pronto
 ```
 
-## Dirigir a superfície sem navegador (server actions via curl)
+## Verificação preferida: Playwright headless
 
-Os IDs das actions no dev (Turbopack) NÃO são os do `.next/server/server-reference-manifest.json` (esse pode ser stale do build de produção). Extraia dos chunks servidos:
+Playwright + chromium headless já estão instalados (devDependency). Roteiro pronto:
 
 ```bash
-curl -s http://localhost:3000 | grep -o '/_next/static/chunks/[^"]*\.js' | sort -u > chunks.txt
-for c in $(cat chunks.txt); do curl -s "http://localhost:3000$c" | grep -oE '"[0-9a-f]{40,44}":\{"name":"[a-zA-Z]+"\}'; done
+npm run e2e   # roda scripts/e2e-check.mts contra localhost:3000
 ```
 
-Invocar (o corpo é um array JSON com os argumentos da action):
+Cobre: senha errada, login, criar tarefa atribuída a outro usuário, filtro "Minhas tarefas" vs "Tarefas globais", concluir tarefa (riscado), privacidade das anotações entre dois contextos de navegador, limpeza dos dados de teste (marcados com `[teste-e2e]`) e logout. Screenshot em `$SHOT_DIR/global.png`.
 
-```bash
-curl -s -X POST http://localhost:3000/ \
-  -H "Next-Action: <id>" \
-  -H "Content-Type: text/plain;charset=UTF-8" \
-  -H "Accept: text/x-component" \
-  -H "Origin: http://localhost:3000" \
-  --data '[{"title":"x","content":"y","color":"mint","pinned":true}]'
-```
+Gotcha do roteiro: tarefa criada na aba "Minhas tarefas" mas atribuída a outra pessoa NÃO aparece na aba atual — conferir na aba global.
 
-## Conferir estado
+## Fallback sem navegador (curl)
 
-O estado das notas aparece no payload RSC embutido no HTML (JSON com aspas escapadas):
-
-```bash
-curl -s http://localhost:3000 | grep -oE '\\"id\\":\\"[a-z0-9]{20,}' | sort -u | wc -l   # contagem
-curl -s http://localhost:3000 | grep -c "Título da nota"                                  # markup SSR
-```
-
-Seção "Fixadas" só renderiza se houver nota com pinned=true não arquivada.
-
-## Fluxos que valem dirigir
-
-criar → aparece na página; update (pinned/archived/color) → persiste no payload; delete → some; nota vazia (title/content em branco) → não cria; update de id inexistente → 500 Prisma P2025 (sem tratamento de erro — comportamento conhecido).
+- `GET /` sem cookie → 307 para `/login`.
+- Server actions via curl: os IDs no dev (Turbopack) NÃO são os do `.next/server/server-reference-manifest.json` (stale do build). Extrair dos chunks servidos:
+  ```bash
+  for c in $(curl -s http://localhost:3000/login | grep -o '/_next/static/chunks/[^"]*\.js' | sort -u); do
+    curl -s "http://localhost:3000$c" | grep -oE '"[0-9a-f]{40,44}":\{"name":"[a-zA-Z]+"\}'; done
+  ```
+- Actions com args JSON simples funcionam com `POST / -H "Next-Action: <id>" -H "Content-Type: text/plain;charset=UTF-8" --data '[...args]'`.
+- **Não funciona**: invocar a action de `login` (useActionState + FormData) via curl — o encoding multipart do React não é trivial de reproduzir (tentado e falhou; os campos chegam vazios). Use Playwright para fluxos com formulário.
 
 ## Gotchas
 
-- `npm run build` e `npm run dev` compartilham `.next/`; manifests podem ficar stale entre eles.
-- Warning de SSL do driver pg no log é conhecido e inofensivo (Neon usa sslmode=require).
-- Limpar notas de teste ao final (delete via action) — o banco é o Neon real.
+- `npm run build` e `npm run dev` compartilham `.next/`; rode um de cada vez e reinicie o dev depois de um build.
+- Warning de SSL do driver pg no log é conhecido e inofensivo.
+- O banco é o Neon real — sempre limpar dados de teste (o roteiro já limpa o que tem `[teste-e2e]`).
+- Erros de banco não tratados (ex.: update de id inexistente) viram 500 — comportamento conhecido.

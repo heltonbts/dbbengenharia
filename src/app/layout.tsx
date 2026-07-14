@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Notas",
-  description: "App de notas estilo Google Keep",
+  title: "Tarefas",
+  description: "Quadro de tarefas e anotações da equipe",
 };
 
 export default function RootLayout({

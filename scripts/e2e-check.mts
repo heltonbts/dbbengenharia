@@ -53,6 +53,15 @@ await pd.getByRole("button", { name: "Tarefas globais" }).click();
 await pd.getByText("0/2").first().waitFor({ timeout: 10000 });
 ok("aba global mostra o progresso '0/2' da checklist");
 
+// Editar a tarefa pelo botão de lápis
+const tcard = pd.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
+await tcard.hover();
+await tcard.getByTitle("Editar tarefa").click();
+await pd.getByPlaceholder("Título").fill("Revisar relatório [teste-e2e] v2");
+await pd.getByRole("button", { name: "Fechar" }).click();
+await pd.getByText("Revisar relatório [teste-e2e] v2").first().waitFor({ timeout: 10000 });
+ok("editar tarefa pelo lápis → título atualizado");
+
 // Filtro por pessoa (acompanhamento do chefe)
 await pd.getByRole("button", { name: "Guilherme", exact: true }).click();
 if (!(await pd.getByText("Revisar relatório [teste-e2e]").first().isVisible())) {
@@ -72,6 +81,15 @@ await pd.getByPlaceholder("Criar uma nota…").last().fill("Segredo do chefe [te
 await pd.getByRole("button", { name: "Fechar" }).click();
 await pd.getByText("Segredo do chefe [teste-e2e]").waitFor({ timeout: 10000 });
 ok("Daniel criou anotação pessoal");
+
+// Editar a nota pelo botão de lápis
+const ncard = pd.locator("div.group", { hasText: "Segredo do chefe [teste-e2e]" }).first();
+await ncard.hover();
+await ncard.getByTitle("Editar nota").click();
+await pd.getByPlaceholder("Título").fill("Segredo editado [teste-e2e]");
+await pd.getByRole("button", { name: "Fechar" }).click();
+await pd.getByText("Segredo editado [teste-e2e]").waitFor({ timeout: 10000 });
+ok("editar nota pelo lápis → título atualizado e salvo");
 
 // --- Sessão do Guilherme (contexto separado = outro navegador) ---
 const gui = await browser.newContext();
@@ -112,7 +130,7 @@ ok("Daniel vê '2/2' e a tarefa concluída na aba global (acompanhamento)");
 // Privacidade: anotação do Daniel não pode aparecer
 await pg.getByRole("button", { name: "Anotações pessoais" }).click();
 const body = await pg.content();
-if (body.includes("Segredo do chefe")) fail("anotação do Daniel vazou para o Guilherme!");
+if (body.includes("Segredo")) fail("anotação do Daniel vazou para o Guilherme!");
 ok("anotação pessoal do Daniel NÃO aparece para o Guilherme");
 
 // Screenshot da aba global do Daniel (visão de acompanhamento)

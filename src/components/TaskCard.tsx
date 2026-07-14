@@ -3,7 +3,15 @@
 import type { SessionUser, TaskInput, TaskWithUsers } from "@/lib/types";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
-import { ArchiveIcon, CheckIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
+import {
+  ArchiveIcon,
+  CheckIcon,
+  EditIcon,
+  PinFilledIcon,
+  PinIcon,
+  TrashIcon,
+  UnarchiveIcon,
+} from "./icons";
 
 export function CheckCircle({
   done,
@@ -127,6 +135,9 @@ export default function TaskCard({
         </IconButton>
       </div>
       <div className="mt-1 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+        <IconButton title="Editar tarefa" onClick={onOpen}>
+          <EditIcon />
+        </IconButton>
         <ColorButton value={task.color} onSelect={(color) => onChange({ color })} />
         <IconButton
           title={task.archived ? "Desarquivar" : "Arquivar"}

@@ -3,7 +3,7 @@
 import type { Note, NoteInput } from "@/lib/types";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
-import { ArchiveIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
+import { ArchiveIcon, EditIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
 
 export default function NoteCard({
   note,
@@ -38,6 +38,9 @@ export default function NoteCard({
         </IconButton>
       </div>
       <div className="mt-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+        <IconButton title="Editar nota" onClick={onOpen}>
+          <EditIcon />
+        </IconButton>
         <ColorButton value={note.color} onSelect={(color) => onChange({ color })} />
         <IconButton
           title={note.archived ? "Desarquivar" : "Arquivar"}

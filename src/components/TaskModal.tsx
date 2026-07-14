@@ -5,7 +5,8 @@ import type { SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/type
 import AssigneeSelect from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
-import { ArchiveIcon, CheckIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
+import { CheckCircle } from "./TaskCard";
+import { ArchiveIcon, CloseIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
 
 export default function TaskModal({
   task,
@@ -14,6 +15,10 @@ export default function TaskModal({
   onSave,
   onDelete,
   onClose,
+  onToggleItem,
+  onEditItem,
+  onDeleteItem,
+  onAddItem,
 }: {
   task: TaskWithUsers;
   me: SessionUser;
@@ -21,14 +26,18 @@ export default function TaskModal({
   onSave: (input: TaskInput) => void;
   onDelete: () => void;
   onClose: () => void;
+  onToggleItem: (itemId: string, done: boolean) => void;
+  onEditItem: (itemId: string, text: string) => void;
+  onDeleteItem: (itemId: string) => void;
+  onAddItem: (text: string) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [content, setContent] = useState(task.content);
   const [color, setColor] = useState(task.color);
   const [pinned, setPinned] = useState(task.pinned);
   const [archived, setArchived] = useState(task.archived);
-  const [done, setDone] = useState(task.done);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId);
+  const [itemDraft, setItemDraft] = useState("");
 
   const canDelete = me.role === "ADMIN" || task.creatorId === me.id || task.assigneeId === me.id;
 
@@ -39,11 +48,23 @@ export default function TaskModal({
       color !== task.color ||
       pinned !== task.pinned ||
       archived !== task.archived ||
-      done !== task.done ||
       assigneeId !== task.assigneeId;
-    if (changed) onSave({ title, content, color, pinned, archived, done, assigneeId });
+    if (changed) onSave({ title, content, color, pinned, archived, assigneeId });
+    if (itemDraft.trim()) onAddItem(itemDraft.trim());
     onClose();
-  }, [title, content, color, pinned, archived, done, assigneeId, task, onSave, onClose]);
+  }, [
+    title,
+    content,
+    color,
+    pinned,
+    archived,
+    assigneeId,
+    itemDraft,
+    task,
+    onSave,
+    onAddItem,
+    onClose,
+  ]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,6 +73,13 @@ export default function TaskModal({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [save]);
+
+  const addItem = () => {
+    const text = itemDraft.trim();
+    if (!text) return;
+    onAddItem(text);
+    setItemDraft("");
+  };
 
   return (
     <div
@@ -65,23 +93,14 @@ export default function TaskModal({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-1 pl-4">
-          <button
-            type="button"
-            title={done ? "Marcar como pendente" : "Marcar como concluída"}
-            onClick={() => setDone(!done)}
-            className={`mt-4 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
-              done
-                ? "border-green-600 bg-green-600 text-white"
-                : "border-black/30 hover:border-black/60 dark:border-white/40 dark:hover:border-white/70"
-            }`}
-          >
-            {done && <CheckIcon className="h-3 w-3" />}
-          </button>
+          <div className="mt-4">
+            <CheckCircle done={task.done} onToggle={() => onSave({ done: !task.done })} />
+          </div>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Título"
-            className={`w-full bg-transparent px-2 pt-3 pb-1 font-medium outline-none placeholder:opacity-50 ${done ? "line-through opacity-60" : ""}`}
+            className={`w-full bg-transparent px-2 pt-3 pb-1 font-medium outline-none placeholder:opacity-50 ${task.done ? "line-through opacity-60" : ""}`}
           />
           <IconButton
             title={pinned ? "Desafixar" : "Fixar"}
@@ -92,13 +111,54 @@ export default function TaskModal({
           </IconButton>
         </div>
         <textarea
-          autoFocus
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Descreva a tarefa…"
-          rows={8}
-          className="max-h-[60vh] w-full resize-none bg-transparent px-4 py-2 text-sm outline-none placeholder:opacity-50"
+          placeholder="Descrição (opcional)"
+          rows={3}
+          className="max-h-[40vh] w-full resize-none bg-transparent px-4 py-2 text-sm outline-none placeholder:opacity-50"
         />
+        <ul className="max-h-[35vh] space-y-1 overflow-y-auto px-4 pb-2">
+          {task.items.map((item) => (
+            <li key={item.id} className="group/item flex items-center gap-2 text-sm">
+              <CheckCircle
+                small
+                done={item.done}
+                onToggle={() => onToggleItem(item.id, !item.done)}
+              />
+              <input
+                key={item.id + item.text}
+                defaultValue={item.text}
+                onBlur={(e) => {
+                  const text = e.target.value.trim();
+                  if (text && text !== item.text) onEditItem(item.id, text);
+                }}
+                className={`w-full bg-transparent py-0.5 outline-none ${item.done ? "line-through opacity-60" : ""}`}
+              />
+              <IconButton
+                title="Remover item"
+                onClick={() => onDeleteItem(item.id)}
+                className="!p-1 opacity-0 group-hover/item:opacity-60"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </IconButton>
+            </li>
+          ))}
+          <li className="flex items-center gap-2 text-sm">
+            <span className="h-4 w-4 shrink-0 rounded-full border-2 border-dashed border-black/30 dark:border-white/40" />
+            <input
+              value={itemDraft}
+              onChange={(e) => setItemDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addItem();
+                }
+              }}
+              placeholder="Adicionar afazer (Enter)"
+              className="w-full bg-transparent py-1 outline-none placeholder:opacity-50"
+            />
+          </li>
+        </ul>
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
           <div className="flex flex-wrap items-center gap-2">
             <ColorButton value={color} onSelect={setColor} />

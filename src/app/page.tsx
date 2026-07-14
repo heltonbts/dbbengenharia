@@ -16,7 +16,11 @@ export default async function Home() {
       orderBy: { name: "asc" },
     }),
     prisma.task.findMany({
-      include: { creator: userSelect, assignee: userSelect },
+      include: {
+        creator: userSelect,
+        assignee: userSelect,
+        items: { orderBy: { order: "asc" } },
+      },
       orderBy: { updatedAt: "desc" },
     }),
     prisma.note.findMany({

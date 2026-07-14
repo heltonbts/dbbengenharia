@@ -10,8 +10,11 @@ export type TaskWithUsers = Prisma.TaskGetPayload<{
   include: {
     creator: { select: { id: true; name: true } };
     assignee: { select: { id: true; name: true } };
+    items: true;
   };
 }>;
+
+export type TaskItem = Prisma.TaskItemGetPayload<object>;
 
 export type TaskInput = {
   title?: string;
@@ -22,6 +25,8 @@ export type TaskInput = {
   done?: boolean;
   assigneeId?: string;
 };
+
+export type CreateTaskInput = TaskInput & { items?: string[] };
 
 export type NoteInput = {
   title?: string;

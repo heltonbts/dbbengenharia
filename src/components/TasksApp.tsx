@@ -2,15 +2,26 @@
 
 import { useState, useTransition } from "react";
 import {
+  addTaskItem,
   createNote,
   createTask,
   deleteNote,
   deleteTask,
+  deleteTaskItem,
   logout,
   updateNote,
   updateTask,
+  updateTaskItem,
 } from "@/app/actions";
-import type { Note, NoteInput, SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/types";
+import type {
+  CreateTaskInput,
+  Note,
+  NoteInput,
+  SessionUser,
+  TaskInput,
+  TaskWithUsers,
+  UserLite,
+} from "@/lib/types";
 import NoteCard from "./NoteCard";
 import NoteComposer from "./NoteComposer";
 import NoteModal from "./NoteModal";
@@ -41,23 +52,29 @@ export default function TasksApp({
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("mine");
   const [showArchived, setShowArchived] = useState(false);
-  const [editingTask, setEditingTask] = useState<TaskWithUsers | null>(null);
+  const [personFilter, setPersonFilter] = useState<string | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const run = (fn: () => Promise<void>) => startTransition(async () => fn());
   const q = query.trim().toLowerCase();
 
+  // Sempre a versão mais fresca da tarefa em edição (itens mudam no servidor).
+  const editingTask = editingTaskId ? (tasks.find((t) => t.id === editingTaskId) ?? null) : null;
+
   const matchTask = (t: TaskWithUsers) =>
     !q ||
     t.title.toLowerCase().includes(q) ||
     t.content.toLowerCase().includes(q) ||
-    t.assignee.name.toLowerCase().includes(q);
+    t.assignee.name.toLowerCase().includes(q) ||
+    t.items.some((i) => i.text.toLowerCase().includes(q));
 
   const visibleTasks = tasks.filter(
     (t) =>
       t.archived === showArchived &&
       (view === "mine" ? t.assigneeId === me.id : true) &&
+      (view === "global" && personFilter ? t.assigneeId === personFilter : true) &&
       matchTask(t)
   );
   const visibleNotes = notes.filter(
@@ -73,6 +90,9 @@ export default function TasksApp({
   const taskHandlers = {
     onChange: (id: string, input: TaskInput) => run(() => updateTask(id, input)),
     onDelete: (id: string) => run(() => deleteTask(id)),
+    onToggleItem: (itemId: string, done: boolean) => run(() => updateTaskItem(itemId, { done })),
+    onEditItem: (itemId: string, text: string) => run(() => updateTaskItem(itemId, { text })),
+    onDeleteItem: (itemId: string) => run(() => deleteTaskItem(itemId)),
   };
   const noteHandlers = {
     onChange: (id: string, input: NoteInput) => run(() => updateNote(id, input)),
@@ -153,6 +173,37 @@ export default function TasksApp({
           </button>
         </nav>
 
+        {view === "global" && (
+          <div className="mb-4 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs opacity-60">Pessoa:</span>
+            <button
+              type="button"
+              onClick={() => setPersonFilter(null)}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                personFilter === null
+                  ? "bg-neutral-700 text-white dark:bg-neutral-200 dark:text-neutral-900"
+                  : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
+              }`}
+            >
+              Todos
+            </button>
+            {users.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => setPersonFilter(personFilter === u.id ? null : u.id)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  personFilter === u.id
+                    ? "bg-neutral-700 text-white dark:bg-neutral-200 dark:text-neutral-900"
+                    : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
+                }`}
+              >
+                {u.name}
+              </button>
+            ))}
+          </div>
+        )}
+
         {!showArchived &&
           (isNotes ? (
             <NoteComposer onCreate={(input) => run(() => createNote(input))} />
@@ -160,7 +211,7 @@ export default function TasksApp({
             <TaskComposer
               me={me}
               users={users}
-              onCreate={(input) => run(() => createTask(input))}
+              onCreate={(input: CreateTaskInput) => run(() => createTask(input))}
             />
           ))}
 
@@ -194,9 +245,10 @@ export default function TasksApp({
                         key={task.id}
                         task={task}
                         me={me}
-                        onOpen={() => setEditingTask(task)}
+                        onOpen={() => setEditingTaskId(task.id)}
                         onChange={(input) => taskHandlers.onChange(task.id, input)}
                         onDelete={() => taskHandlers.onDelete(task.id)}
+                        onToggleItem={taskHandlers.onToggleItem}
                       />
                     ))}
               </div>
@@ -212,7 +264,11 @@ export default function TasksApp({
           users={users}
           onSave={(input) => taskHandlers.onChange(editingTask.id, input)}
           onDelete={() => taskHandlers.onDelete(editingTask.id)}
-          onClose={() => setEditingTask(null)}
+          onClose={() => setEditingTaskId(null)}
+          onToggleItem={taskHandlers.onToggleItem}
+          onEditItem={taskHandlers.onEditItem}
+          onDeleteItem={taskHandlers.onDeleteItem}
+          onAddItem={(text) => run(() => addTaskItem(editingTask.id, text))}
         />
       )}
       {editingNote && (

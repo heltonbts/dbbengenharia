@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionUser, TaskInput, UserLite } from "@/lib/types";
+import type { CreateTaskInput, SessionUser, UserLite } from "@/lib/types";
 import AssigneeSelect from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
-import { PinFilledIcon, PinIcon } from "./icons";
+import { CloseIcon, PinFilledIcon, PinIcon } from "./icons";
 
 export default function TaskComposer({
   me,
@@ -14,27 +14,39 @@ export default function TaskComposer({
 }: {
   me: SessionUser;
   users: UserLite[];
-  onCreate: (input: TaskInput) => void;
+  onCreate: (input: CreateTaskInput) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [items, setItems] = useState<string[]>([]);
+  const [itemDraft, setItemDraft] = useState("");
   const [color, setColor] = useState("default");
   const [pinned, setPinned] = useState(false);
   const [assigneeId, setAssigneeId] = useState(me.id);
   const ref = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
-    if (title.trim() || content.trim()) {
-      onCreate({ title: title.trim(), content: content.trim(), color, pinned, assigneeId });
+    const pendingItems = [...items, itemDraft].map((t) => t.trim()).filter(Boolean);
+    if (title.trim() || content.trim() || pendingItems.length > 0) {
+      onCreate({
+        title: title.trim(),
+        content: content.trim(),
+        items: pendingItems,
+        color,
+        pinned,
+        assigneeId,
+      });
     }
     setTitle("");
     setContent("");
+    setItems([]);
+    setItemDraft("");
     setColor("default");
     setPinned(false);
     setAssigneeId(me.id);
     setExpanded(false);
-  }, [title, content, color, pinned, assigneeId, me.id, onCreate]);
+  }, [title, content, items, itemDraft, color, pinned, assigneeId, me.id, onCreate]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -44,6 +56,13 @@ export default function TaskComposer({
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [expanded, close]);
+
+  const addItem = () => {
+    const text = itemDraft.trim();
+    if (!text) return;
+    setItems([...items, text]);
+    setItemDraft("");
+  };
 
   if (!expanded) {
     return (
@@ -81,13 +100,43 @@ export default function TaskComposer({
           </IconButton>
         </div>
         <textarea
-          autoFocus
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Descreva a tarefa…"
-          rows={3}
-          className="w-full resize-none bg-transparent px-4 py-2 text-sm outline-none placeholder:opacity-50"
+          placeholder="Descrição (opcional)"
+          rows={2}
+          className="w-full resize-none bg-transparent px-4 py-1 text-sm outline-none placeholder:opacity-50"
         />
+        <ul className="space-y-1 px-4">
+          {items.map((item, i) => (
+            <li key={i} className="flex items-center gap-2 text-sm">
+              <span className="h-4 w-4 shrink-0 rounded-full border-2 border-black/30 dark:border-white/40" />
+              <span className="flex-1 break-words">{item}</span>
+              <IconButton
+                title="Remover item"
+                onClick={() => setItems(items.filter((_, j) => j !== i))}
+                className="!p-1"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </IconButton>
+            </li>
+          ))}
+          <li className="flex items-center gap-2 text-sm">
+            <span className="h-4 w-4 shrink-0 rounded-full border-2 border-dashed border-black/30 dark:border-white/40" />
+            <input
+              autoFocus
+              value={itemDraft}
+              onChange={(e) => setItemDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addItem();
+                }
+              }}
+              placeholder="Adicionar afazer (Enter)"
+              className="w-full bg-transparent py-1 outline-none placeholder:opacity-50"
+            />
+          </li>
+        </ul>
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
           <div className="flex items-center gap-2">
             <ColorButton value={color} onSelect={setColor} />

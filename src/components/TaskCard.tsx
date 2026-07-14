@@ -5,39 +5,61 @@ import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
 import { ArchiveIcon, CheckIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
 
+export function CheckCircle({
+  done,
+  onToggle,
+  small = false,
+}: {
+  done: boolean;
+  onToggle: () => void;
+  small?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title={done ? "Desmarcar" : "Marcar como concluído"}
+      aria-label={done ? "Desmarcar" : "Marcar como concluído"}
+      onClick={onToggle}
+      className={`flex shrink-0 items-center justify-center rounded-full border-2 transition ${
+        small ? "h-4 w-4" : "h-5 w-5"
+      } ${
+        done
+          ? "border-green-600 bg-green-600 text-white"
+          : "border-black/30 hover:border-black/60 dark:border-white/40 dark:hover:border-white/70"
+      }`}
+    >
+      {done && <CheckIcon className={small ? "h-2.5 w-2.5" : "h-3 w-3"} />}
+    </button>
+  );
+}
+
 export default function TaskCard({
   task,
   me,
   onOpen,
   onChange,
   onDelete,
+  onToggleItem,
 }: {
   task: TaskWithUsers;
   me: SessionUser;
   onOpen: () => void;
   onChange: (input: TaskInput) => void;
   onDelete: () => void;
+  onToggleItem: (itemId: string, done: boolean) => void;
 }) {
   const canDelete = me.role === "ADMIN" || task.creatorId === me.id || task.assigneeId === me.id;
+  const doneItems = task.items.filter((i) => i.done).length;
+  const totalItems = task.items.length;
 
   return (
     <div
       className={`note-${task.color} group relative mb-3 break-inside-avoid rounded-lg border border-black/15 p-3 transition-shadow hover:shadow-md dark:border-white/15`}
     >
       <div className="flex items-start gap-2.5">
-        <button
-          type="button"
-          title={task.done ? "Marcar como pendente" : "Marcar como concluída"}
-          aria-label={task.done ? "Marcar como pendente" : "Marcar como concluída"}
-          onClick={() => onChange({ done: !task.done })}
-          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
-            task.done
-              ? "border-green-600 bg-green-600 text-white"
-              : "border-black/30 hover:border-black/60 dark:border-white/40 dark:hover:border-white/70"
-          }`}
-        >
-          {task.done && <CheckIcon className="h-3 w-3" />}
-        </button>
+        <div className="mt-0.5">
+          <CheckCircle done={task.done} onToggle={() => onChange({ done: !task.done })} />
+        </div>
         <div
           onClick={onOpen}
           className={`min-w-0 flex-1 cursor-pointer ${task.done ? "opacity-60" : ""}`}
@@ -48,14 +70,43 @@ export default function TaskCard({
             </h3>
           )}
           {task.content && (
-            <p className="line-clamp-[12] text-sm break-words whitespace-pre-wrap">
-              {task.content}
-            </p>
+            <p className="line-clamp-6 text-sm break-words whitespace-pre-wrap">{task.content}</p>
           )}
-          {!task.title && !task.content && <p className="text-sm opacity-50">Tarefa vazia</p>}
+          {!task.title && !task.content && totalItems === 0 && (
+            <p className="text-sm opacity-50">Tarefa vazia</p>
+          )}
         </div>
       </div>
+      {totalItems > 0 && (
+        <ul className="mt-2 space-y-1.5 pl-7">
+          {task.items.map((item) => (
+            <li key={item.id} className="flex items-start gap-2 text-sm">
+              <div className="mt-0.5">
+                <CheckCircle
+                  small
+                  done={item.done}
+                  onToggle={() => onToggleItem(item.id, !item.done)}
+                />
+              </div>
+              <span className={`break-words ${item.done ? "line-through opacity-60" : ""}`}>
+                {item.text}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7 text-xs">
+        {totalItems > 0 && (
+          <span
+            className={`rounded-full px-2 py-0.5 font-medium ${
+              doneItems === totalItems
+                ? "bg-green-600/20 text-green-800 dark:text-green-300"
+                : "bg-black/10 dark:bg-white/15"
+            }`}
+          >
+            {doneItems}/{totalItems}
+          </span>
+        )}
         <span className="rounded-full bg-black/10 px-2 py-0.5 font-medium dark:bg-white/15">
           {task.assignee.id === me.id ? "Para mim" : `Para ${task.assignee.name}`}
         </span>

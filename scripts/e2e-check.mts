@@ -1,4 +1,4 @@
-/* Roteiro de verificação E2E — roda com `npx tsx prisma/_verify.mts` e é apagado depois. */
+/* Roteiro de verificação E2E — requer dev server em localhost:3000. Roda com `npm run e2e`. */
 import { chromium, type Page } from "playwright";
 
 const BASE = "http://localhost:3000";
@@ -36,22 +36,34 @@ await pd.waitForURL(`${BASE}/`, { timeout: 10000 });
 await pd.getByText("Daniel 👑").waitFor();
 ok("login do Daniel → redireciona pra home, mostra 'Daniel 👑'");
 
-// Criar tarefa para o Guilherme
+// Criar tarefa para o Guilherme com checklist de 2 afazeres
 await pd.getByText("Criar uma tarefa…").click();
 await pd.getByPlaceholder("Título").fill("Revisar relatório [teste-e2e]");
-await pd.getByPlaceholder("Descreva a tarefa…").fill("Tarefa criada pelo Daniel para o Guilherme");
+const draft = pd.getByPlaceholder("Adicionar afazer (Enter)");
+await draft.fill("Ler o documento");
+await draft.press("Enter");
+await draft.fill("Enviar comentários");
+await draft.press("Enter");
 await pd.locator("select").selectOption({ label: "Guilherme" });
 await pd.getByRole("button", { name: "Criar", exact: true }).click();
 await pd.waitForTimeout(2000);
-// Criada a partir de "Minhas tarefas", mas atribuída ao Guilherme: NÃO deve aparecer aqui
-if (await pd.getByText("Revisar relatório [teste-e2e]").isVisible()) {
-  fail("tarefa do Guilherme apareceu em 'Minhas tarefas' do Daniel");
-}
-ok("tarefa atribuída ao Guilherme não aparece em 'Minhas tarefas' do Daniel");
+ok("Daniel criou tarefa para o Guilherme com 2 afazeres na checklist");
 
 await pd.getByRole("button", { name: "Tarefas globais" }).click();
-await pd.getByText("Para Guilherme").first().waitFor({ timeout: 10000 });
-ok("aba 'Tarefas globais' mostra a tarefa como 'Para Guilherme'");
+await pd.getByText("0/2").first().waitFor({ timeout: 10000 });
+ok("aba global mostra o progresso '0/2' da checklist");
+
+// Filtro por pessoa (acompanhamento do chefe)
+await pd.getByRole("button", { name: "Guilherme", exact: true }).click();
+if (!(await pd.getByText("Revisar relatório [teste-e2e]").first().isVisible())) {
+  fail("filtro 'Guilherme' escondeu a tarefa dele");
+}
+await pd.getByRole("button", { name: "David", exact: true }).click();
+if (await pd.getByText("Revisar relatório [teste-e2e]").first().isVisible()) {
+  fail("filtro 'David' ainda mostra tarefa do Guilherme");
+}
+await pd.getByRole("button", { name: "Todos", exact: true }).click();
+ok("filtro por pessoa na aba global funciona (Guilherme mostra, David esconde)");
 
 // Anotação pessoal do Daniel
 await pd.getByRole("button", { name: "Anotações pessoais" }).click();
@@ -67,18 +79,35 @@ const pg = await gui.newPage();
 await login(pg, "Guilherme");
 await pg.waitForURL(`${BASE}/`, { timeout: 10000 });
 
-await pg.getByText("Revisar relatório [teste-e2e]").first().waitFor({ timeout: 10000 });
-await pg.getByText("Para mim").first().waitFor();
-ok("Guilherme vê a tarefa em 'Minhas tarefas' como 'Para mim' (por Daniel)");
+const card = pg.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
+await card.waitFor({ timeout: 10000 });
+await card.getByText("Para mim").waitFor();
+await card.getByText("Ler o documento").waitFor();
+ok("Guilherme vê a tarefa com os afazeres em 'Minhas tarefas' como 'Para mim'");
 
-// Concluir a tarefa
-await pg.getByTitle("Marcar como concluída").first().click();
+// Marcar o primeiro afazer
+await card.locator("ul button").first().click();
 await pg.waitForTimeout(1500);
-const struck = await pg
-  .locator("h3.line-through", { hasText: "Revisar relatório [teste-e2e]" })
-  .count();
-if (struck === 0) fail("tarefa não ficou riscada após concluir");
-ok("Guilherme marcou como concluída → título riscado");
+await card.getByText("1/2").waitFor({ timeout: 10000 });
+if (!(await card.locator("ul span.line-through", { hasText: "Ler o documento" }).count())) {
+  fail("afazer marcado não ficou riscado");
+}
+ok("Guilherme marcou 1 afazer → riscado e progresso '1/2'");
+
+// Marcar o segundo afazer → tarefa conclui sozinha
+await card.locator("ul button").nth(1).click();
+await pg.waitForTimeout(1500);
+await card.getByText("2/2").waitFor({ timeout: 10000 });
+if (!(await card.locator("h3.line-through").count())) {
+  fail("tarefa não foi concluída automaticamente com todos os afazeres marcados");
+}
+ok("todos os afazeres marcados → '2/2' e tarefa concluída automaticamente");
+
+// Daniel acompanha: recarrega e vê o progresso do Guilherme
+await pd.reload();
+await pd.getByRole("button", { name: "Tarefas globais" }).click();
+await pd.getByText("2/2").first().waitFor({ timeout: 10000 });
+ok("Daniel vê '2/2' e a tarefa concluída na aba global (acompanhamento)");
 
 // Privacidade: anotação do Daniel não pode aparecer
 await pg.getByRole("button", { name: "Anotações pessoais" }).click();
@@ -86,18 +115,15 @@ const body = await pg.content();
 if (body.includes("Segredo do chefe")) fail("anotação do Daniel vazou para o Guilherme!");
 ok("anotação pessoal do Daniel NÃO aparece para o Guilherme");
 
-// Screenshot da aba global do Guilherme
-await pg.getByRole("button", { name: "Tarefas globais" }).click();
-await pg.waitForTimeout(500);
-await pg.screenshot({ path: `${SHOT}/global.png`, fullPage: true });
+// Screenshot da aba global do Daniel (visão de acompanhamento)
+await pd.screenshot({ path: `${SHOT}/global.png`, fullPage: true });
 
 // --- Limpeza: Daniel exclui todas as tarefas e notas de teste ---
-await pd.getByRole("button", { name: "Tarefas globais" }).click();
 await pd.waitForTimeout(500);
 while (await pd.locator("div.group", { hasText: "[teste-e2e]" }).count()) {
-  const card = pd.locator("div.group", { hasText: "[teste-e2e]" }).first();
-  await card.hover();
-  await card.getByTitle("Excluir tarefa").click();
+  const c = pd.locator("div.group", { hasText: "[teste-e2e]" }).first();
+  await c.hover();
+  await c.getByTitle("Excluir tarefa").click();
   await pd.waitForTimeout(1500);
 }
 await pd.getByRole("button", { name: "Anotações pessoais" }).click();

@@ -22,5 +22,70 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Cores das notas (paleta estilo Google Keep) */
+.note-default {
+  background-color: #ffffff;
+}
+.note-coral {
+  background-color: #faafa8;
+}
+.note-peach {
+  background-color: #f39f76;
+}
+.note-sand {
+  background-color: #fff8b8;
+}
+.note-mint {
+  background-color: #e2f6d3;
+}
+.note-sage {
+  background-color: #b4ddd3;
+}
+.note-fog {
+  background-color: #d4e4ed;
+}
+.note-storm {
+  background-color: #aeccdc;
+}
+.note-dusk {
+  background-color: #d3bfdb;
+}
+.note-blossom {
+  background-color: #f6e2dd;
+}
+
+@media (prefers-color-scheme: dark) {
+  .note-default {
+    background-color: #202124;
+  }
+  .note-coral {
+    background-color: #77172e;
+  }
+  .note-peach {
+    background-color: #692b17;
+  }
+  .note-sand {
+    background-color: #7c4a03;
+  }
+  .note-mint {
+    background-color: #264d3b;
+  }
+  .note-sage {
+    background-color: #0c625d;
+  }
+  .note-fog {
+    background-color: #256377;
+  }
+  .note-storm {
+    background-color: #284255;
+  }
+  .note-dusk {
+    background-color: #472e5b;
+  }
+  .note-blossom {
+    background-color: #6c394f;
+  }
 }

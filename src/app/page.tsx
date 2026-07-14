@@ -10,7 +10,7 @@ export default async function Home() {
   if (!me) redirect("/login");
 
   const userSelect = { select: { id: true, name: true } };
-  const [users, tasks, notes] = await Promise.all([
+  const [users, tasks, notes, notifications] = await Promise.all([
     prisma.user.findMany({
       select: { id: true, username: true, name: true },
       orderBy: { name: "asc" },
@@ -19,7 +19,7 @@ export default async function Home() {
       include: {
         creator: userSelect,
         assignee: userSelect,
-        items: { orderBy: { order: "asc" } },
+        items: { include: { assignee: userSelect }, orderBy: { order: "asc" } },
       },
       orderBy: { updatedAt: "desc" },
     }),
@@ -27,7 +27,14 @@ export default async function Home() {
       where: { ownerId: me.id },
       orderBy: { updatedAt: "desc" },
     }),
+    prisma.notification.findMany({
+      where: { userId: me.id },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
   ]);
 
-  return <TasksApp me={me} users={users} tasks={tasks} notes={notes} />;
+  return (
+    <TasksApp me={me} users={users} tasks={tasks} notes={notes} notifications={notifications} />
+  );
 }

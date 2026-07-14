@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import {
   addTaskItem,
   createNote,
@@ -9,6 +10,7 @@ import {
   deleteTask,
   deleteTaskItem,
   logout,
+  markNotificationsRead,
   updateNote,
   updateTask,
   updateTaskItem,
@@ -17,11 +19,13 @@ import type {
   CreateTaskInput,
   Note,
   NoteInput,
+  Notification,
   SessionUser,
   TaskInput,
   TaskWithUsers,
   UserLite,
 } from "@/lib/types";
+import NotificationsBell from "./NotificationsBell";
 import NoteCard from "./NoteCard";
 import NoteComposer from "./NoteComposer";
 import NoteModal from "./NoteModal";
@@ -43,11 +47,13 @@ export default function TasksApp({
   users,
   tasks,
   notes,
+  notifications,
 }: {
   me: SessionUser;
   users: UserLite[];
   tasks: TaskWithUsers[];
   notes: Note[];
+  notifications: Notification[];
 }) {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("mine");
@@ -56,6 +62,13 @@ export default function TasksApp({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
+
+  // Puxa novidades dos outros usuários (tarefas e notificações) periodicamente.
+  useEffect(() => {
+    const t = setInterval(() => router.refresh(), 30_000);
+    return () => clearInterval(t);
+  }, [router]);
 
   const run = (fn: () => Promise<void>) => startTransition(async () => fn());
   const q = query.trim().toLowerCase();
@@ -73,7 +86,9 @@ export default function TasksApp({
   const visibleTasks = tasks.filter(
     (t) =>
       t.archived === showArchived &&
-      (view === "mine" ? t.assigneeId === me.id : true) &&
+      (view === "mine"
+        ? t.assigneeId === me.id || t.items.some((i) => i.assigneeId === me.id)
+        : true) &&
       (view === "global" && personFilter ? t.assigneeId === personFilter : true) &&
       matchTask(t)
   );
@@ -93,6 +108,8 @@ export default function TasksApp({
     onToggleItem: (itemId: string, done: boolean) => run(() => updateTaskItem(itemId, { done })),
     onEditItem: (itemId: string, text: string) => run(() => updateTaskItem(itemId, { text })),
     onDeleteItem: (itemId: string) => run(() => deleteTaskItem(itemId)),
+    onAssignItem: (itemId: string, assigneeId: string | null) =>
+      run(() => updateTaskItem(itemId, { assigneeId })),
   };
   const noteHandlers = {
     onChange: (id: string, input: NoteInput) => run(() => updateNote(id, input)),
@@ -127,6 +144,10 @@ export default function TasksApp({
             Salvando…
           </span>
           <div className="flex items-center gap-2 whitespace-nowrap">
+            <NotificationsBell
+              notifications={notifications}
+              onOpen={() => run(() => markNotificationsRead())}
+            />
             <span className="text-sm opacity-70">
               {me.name}
               {me.role === "ADMIN" ? " 👑" : ""}
@@ -269,6 +290,7 @@ export default function TasksApp({
           onEditItem={taskHandlers.onEditItem}
           onDeleteItem={taskHandlers.onDeleteItem}
           onAddItem={(text) => run(() => addTaskItem(editingTask.id, text))}
+          onAssignItem={taskHandlers.onAssignItem}
         />
       )}
       {editingNote && (

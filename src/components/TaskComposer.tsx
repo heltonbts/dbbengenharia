@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateTaskInput, SessionUser, UserLite } from "@/lib/types";
-import AssigneeSelect from "./AssigneeSelect";
+import type { CreateTaskInput, NewItem, SessionUser, UserLite } from "@/lib/types";
+import AssigneeSelect, { ItemAssigneeSelect } from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
 import { CloseIcon, PinFilledIcon, PinIcon } from "./icons";
@@ -19,7 +19,7 @@ export default function TaskComposer({
   const [expanded, setExpanded] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [items, setItems] = useState<string[]>([]);
+  const [items, setItems] = useState<NewItem[]>([]);
   const [itemDraft, setItemDraft] = useState("");
   const [color, setColor] = useState("default");
   const [pinned, setPinned] = useState(false);
@@ -27,7 +27,9 @@ export default function TaskComposer({
   const ref = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
-    const pendingItems = [...items, itemDraft].map((t) => t.trim()).filter(Boolean);
+    const pendingItems = [...items, { text: itemDraft, assigneeId: null }]
+      .map((i) => ({ ...i, text: i.text.trim() }))
+      .filter((i) => i.text);
     if (title.trim() || content.trim() || pendingItems.length > 0) {
       onCreate({
         title: title.trim(),
@@ -60,7 +62,7 @@ export default function TaskComposer({
   const addItem = () => {
     const text = itemDraft.trim();
     if (!text) return;
-    setItems([...items, text]);
+    setItems([...items, { text, assigneeId: null }]);
     setItemDraft("");
   };
 
@@ -110,7 +112,14 @@ export default function TaskComposer({
           {items.map((item, i) => (
             <li key={i} className="flex items-center gap-2 text-sm">
               <span className="h-4 w-4 shrink-0 rounded-full border-2 border-black/30 dark:border-white/40" />
-              <span className="flex-1 break-words">{item}</span>
+              <span className="min-w-0 flex-1 break-words">{item.text}</span>
+              <ItemAssigneeSelect
+                users={users}
+                value={item.assigneeId ?? null}
+                onChange={(assigneeId) =>
+                  setItems(items.map((it, j) => (j === i ? { ...it, assigneeId } : it)))
+                }
+              />
               <IconButton
                 title="Remover item"
                 onClick={() => setItems(items.filter((_, j) => j !== i))}

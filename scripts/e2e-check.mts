@@ -1,4 +1,5 @@
 /* Roteiro de verificação E2E — requer dev server em localhost:3000. Roda com `npm run e2e`. */
+import "dotenv/config";
 import { chromium, type Page } from "playwright";
 
 const BASE = "http://localhost:3000";
@@ -44,7 +45,7 @@ await draft.fill("Ler o documento");
 await draft.press("Enter");
 await draft.fill("Enviar comentários");
 await draft.press("Enter");
-await pd.locator("select").selectOption({ label: "Guilherme" });
+await pd.getByLabel("Para:").selectOption({ label: "Guilherme" });
 await pd.getByRole("button", { name: "Criar", exact: true }).click();
 await pd.waitForTimeout(2000);
 ok("Daniel criou tarefa para o Guilherme com 2 afazeres na checklist");
@@ -53,14 +54,36 @@ await pd.getByRole("button", { name: "Tarefas globais" }).click();
 await pd.getByText("0/2").first().waitFor({ timeout: 10000 });
 ok("aba global mostra o progresso '0/2' da checklist");
 
-// Editar a tarefa pelo botão de lápis
+// Editar a tarefa pelo lápis + designar o 1º afazer para o Leonardo
 const tcard = pd.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
 await tcard.hover();
 await tcard.getByTitle("Editar tarefa").click();
 await pd.getByPlaceholder("Título").fill("Revisar relatório [teste-e2e] v2");
+// 1ª linha de afazer do modal (o texto fica em <input>, então seleciona pela estrutura)
+await pd
+  .locator("li:has(select)")
+  .first()
+  .locator("select")
+  .selectOption({ label: "Leonardo" });
+await pd.waitForTimeout(1500);
 await pd.getByRole("button", { name: "Fechar" }).click();
 await pd.getByText("Revisar relatório [teste-e2e] v2").first().waitFor({ timeout: 10000 });
-ok("editar tarefa pelo lápis → título atualizado");
+ok("editar tarefa pelo lápis → título atualizado e afazer designado ao Leonardo");
+
+// --- Sessão do Leonardo: vê a tarefa por causa do afazer designado ---
+const leo = await browser.newContext();
+const pl = await leo.newPage();
+await login(pl, "Leonardo");
+await pl.waitForURL(`${BASE}/`, { timeout: 10000 });
+const leoCard = pl.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
+await leoCard.waitFor({ timeout: 10000 });
+await leoCard.getByText("eu", { exact: true }).waitFor();
+ok("Leonardo vê a tarefa em 'Minhas tarefas' com o chip 'eu' no afazer dele");
+
+await pl.getByTitle("Notificações").click();
+await pl.getByText("te designou o afazer").first().waitFor({ timeout: 10000 });
+ok("Leonardo recebeu notificação de afazer designado");
+await pl.keyboard.press("Escape");
 
 // Filtro por pessoa (acompanhamento do chefe)
 await pd.getByRole("button", { name: "Guilherme", exact: true }).click();
@@ -103,6 +126,12 @@ await card.getByText("Para mim").waitFor();
 await card.getByText("Ler o documento").waitFor();
 ok("Guilherme vê a tarefa com os afazeres em 'Minhas tarefas' como 'Para mim'");
 
+// Notificação de tarefa atribuída
+await pg.getByTitle("Notificações").click();
+await pg.getByText("te atribuiu a tarefa").first().waitFor({ timeout: 10000 });
+ok("Guilherme recebeu notificação 'Daniel te atribuiu a tarefa'");
+await pg.mouse.click(10, 300);
+
 // Marcar o primeiro afazer
 await card.locator("ul button").first().click();
 await pg.waitForTimeout(1500);
@@ -126,6 +155,12 @@ await pd.reload();
 await pd.getByRole("button", { name: "Tarefas globais" }).click();
 await pd.getByText("2/2").first().waitFor({ timeout: 10000 });
 ok("Daniel vê '2/2' e a tarefa concluída na aba global (acompanhamento)");
+
+// Notificação de conclusão para o criador
+await pd.getByTitle("Notificações").click();
+await pd.getByText("concluiu a tarefa").first().waitFor({ timeout: 10000 });
+ok("Daniel recebeu notificação 'Guilherme concluiu a tarefa'");
+await pd.mouse.click(10, 300);
 
 // Privacidade: anotação do Daniel não pode aparecer
 await pg.getByRole("button", { name: "Anotações pessoais" }).click();
@@ -161,4 +196,17 @@ await pd.waitForURL(`${BASE}/login`, { timeout: 10000 });
 ok("logout do Daniel → volta pro /login");
 
 await browser.close();
+
+// Limpa notificações geradas pelo teste direto no banco
+const { PrismaPg } = await import("@prisma/adapter-pg");
+const { PrismaClient } = await import("../src/generated/prisma/client.js");
+const db = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
+});
+const wiped = await db.notification.deleteMany({
+  where: { message: { contains: "[teste-e2e]" } },
+});
+await db.$disconnect();
+ok(`limpeza: ${wiped.count} notificações de teste removidas`);
+
 console.log("\nTudo passou ✔");

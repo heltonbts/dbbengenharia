@@ -96,9 +96,23 @@ export default function TaskCard({
                   onToggle={() => onToggleItem(item.id, !item.done)}
                 />
               </div>
-              <span className={`break-words ${item.done ? "line-through opacity-60" : ""}`}>
+              <span
+                className={`min-w-0 flex-1 break-words ${item.done ? "line-through opacity-60" : ""}`}
+              >
                 {item.text}
               </span>
+              {item.assignee && (
+                <span
+                  title={`Designado para ${item.assignee.name}`}
+                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    item.assigneeId === me.id
+                      ? "bg-amber-300 text-neutral-900"
+                      : "bg-black/10 opacity-70 dark:bg-white/15"
+                  }`}
+                >
+                  {item.assigneeId === me.id ? "eu" : item.assignee.name.split(" ")[0]}
+                </span>
+              )}
             </li>
           ))}
         </ul>

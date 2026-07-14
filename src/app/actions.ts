@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSession, destroySession, requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import type { CreateTaskInput, NoteInput, TaskInput } from "@/lib/types";
+import type { CreateTaskInput, NoteInput, TaskInput, TaskItemInput } from "@/lib/types";
 
 // ---------- Autenticação ----------
 
@@ -27,13 +27,30 @@ export async function logout() {
   redirect("/login");
 }
 
+// ---------- Notificações ----------
+
+async function notify(userId: string, message: string) {
+  await prisma.notification.create({ data: { userId, message } });
+}
+
+export async function markNotificationsRead() {
+  const user = await requireSessionUser();
+  await prisma.notification.updateMany({
+    where: { userId: user.id, read: false },
+    data: { read: true },
+  });
+  revalidatePath("/");
+}
+
 // ---------- Tarefas ----------
 
 export async function createTask(input: CreateTaskInput) {
   const user = await requireSessionUser();
-  const items = (input.items ?? []).map((t) => t.trim()).filter(Boolean);
+  const items = (input.items ?? [])
+    .map((i) => ({ text: i.text.trim(), assigneeId: i.assigneeId ?? null }))
+    .filter((i) => i.text);
   if (!input.title?.trim() && !input.content?.trim() && items.length === 0) return;
-  await prisma.task.create({
+  const task = await prisma.task.create({
     data: {
       title: input.title?.trim() ?? "",
       content: input.content?.trim() ?? "",
@@ -41,18 +58,36 @@ export async function createTask(input: CreateTaskInput) {
       pinned: input.pinned ?? false,
       creatorId: user.id,
       assigneeId: input.assigneeId ?? user.id,
-      items: { create: items.map((text, order) => ({ text, order })) },
+      items: { create: items.map((i, order) => ({ ...i, order })) },
     },
   });
+  const label = task.title || "sem título";
+  if (task.assigneeId !== user.id) {
+    await notify(task.assigneeId, `${user.name} te atribuiu a tarefa "${label}"`);
+  }
+  for (const i of items) {
+    if (i.assigneeId && i.assigneeId !== user.id && i.assigneeId !== task.assigneeId) {
+      await notify(i.assigneeId, `${user.name} te designou o afazer "${i.text}" em "${label}"`);
+    }
+  }
   revalidatePath("/");
 }
 
 export async function updateTask(id: string, input: TaskInput) {
-  await requireSessionUser();
-  await prisma.task.update({ where: { id }, data: input });
+  const user = await requireSessionUser();
+  const before = await prisma.task.findUnique({ where: { id } });
+  if (!before) return;
+  const task = await prisma.task.update({ where: { id }, data: input });
   // Concluir/reabrir a tarefa reflete em todos os itens da checklist.
   if (input.done !== undefined) {
     await prisma.taskItem.updateMany({ where: { taskId: id }, data: { done: input.done } });
+  }
+  const label = task.title || "sem título";
+  if (input.assigneeId && input.assigneeId !== before.assigneeId && input.assigneeId !== user.id) {
+    await notify(input.assigneeId, `${user.name} te atribuiu a tarefa "${label}"`);
+  }
+  if (input.done === true && !before.done && task.creatorId !== user.id) {
+    await notify(task.creatorId, `${user.name} concluiu a tarefa "${label}"`);
   }
   revalidatePath("/");
 }
@@ -80,13 +115,26 @@ export async function addTaskItem(taskId: string, text: string) {
   revalidatePath("/");
 }
 
-export async function updateTaskItem(id: string, input: { text?: string; done?: boolean }) {
-  await requireSessionUser();
+export async function updateTaskItem(id: string, input: TaskItemInput) {
+  const user = await requireSessionUser();
+  const before = await prisma.taskItem.findUnique({ where: { id }, include: { task: true } });
+  if (!before) return;
   const item = await prisma.taskItem.update({ where: { id }, data: input });
+  const label = before.task.title || "sem título";
+  if (input.assigneeId && input.assigneeId !== before.assigneeId && input.assigneeId !== user.id) {
+    await notify(
+      input.assigneeId,
+      `${user.name} te designou o afazer "${item.text}" em "${label}"`
+    );
+  }
   // Tarefa acompanha a checklist: concluída quando todos os itens estão marcados.
   if (input.done !== undefined) {
     const pending = await prisma.taskItem.count({ where: { taskId: item.taskId, done: false } });
-    await prisma.task.update({ where: { id: item.taskId }, data: { done: pending === 0 } });
+    const nowDone = pending === 0;
+    await prisma.task.update({ where: { id: item.taskId }, data: { done: nowDone } });
+    if (nowDone && !before.task.done && before.task.creatorId !== user.id) {
+      await notify(before.task.creatorId, `${user.name} concluiu a tarefa "${label}"`);
+    }
   }
   revalidatePath("/");
 }

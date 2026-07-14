@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/types";
-import AssigneeSelect from "./AssigneeSelect";
+import AssigneeSelect, { ItemAssigneeSelect } from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
 import { CheckCircle } from "./TaskCard";
@@ -19,6 +19,7 @@ export default function TaskModal({
   onEditItem,
   onDeleteItem,
   onAddItem,
+  onAssignItem,
 }: {
   task: TaskWithUsers;
   me: SessionUser;
@@ -30,6 +31,7 @@ export default function TaskModal({
   onEditItem: (itemId: string, text: string) => void;
   onDeleteItem: (itemId: string) => void;
   onAddItem: (text: string) => void;
+  onAssignItem: (itemId: string, assigneeId: string | null) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [content, setContent] = useState(task.content);
@@ -133,6 +135,11 @@ export default function TaskModal({
                   if (text && text !== item.text) onEditItem(item.id, text);
                 }}
                 className={`w-full bg-transparent py-0.5 outline-none ${item.done ? "line-through opacity-60" : ""}`}
+              />
+              <ItemAssigneeSelect
+                users={users}
+                value={item.assigneeId}
+                onChange={(assigneeId) => onAssignItem(item.id, assigneeId)}
               />
               <IconButton
                 title="Remover item"

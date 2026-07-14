@@ -2,6 +2,36 @@
 
 import type { UserLite } from "@/lib/types";
 
+export function ItemAssigneeSelect({
+  users,
+  value,
+  onChange,
+}: {
+  users: UserLite[];
+  value: string | null;
+  onChange: (id: string | null) => void;
+}) {
+  return (
+    <select
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value || null)}
+      title="Designar afazer para alguém"
+      className={`max-w-28 shrink-0 cursor-pointer rounded-full border bg-transparent px-1.5 py-0.5 text-xs outline-none dark:[&>option]:bg-neutral-800 ${
+        value
+          ? "border-black/25 font-medium dark:border-white/30"
+          : "border-black/15 opacity-50 hover:opacity-100 dark:border-white/20"
+      }`}
+    >
+      <option value="">— ninguém</option>
+      {users.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export default function AssigneeSelect({
   users,
   value,

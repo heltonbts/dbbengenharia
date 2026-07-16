@@ -73,25 +73,36 @@ export default function TasksApp({
   const run = (fn: () => Promise<void>) => startTransition(async () => fn());
   const q = query.trim().toLowerCase();
 
+  const mineItems = (task: TaskWithUsers) =>
+    task.items.filter(
+      (item) => item.assigneeId === me.id || (!item.assigneeId && task.assigneeId === me.id)
+    );
+
+  const taskForCurrentView = (task: TaskWithUsers): TaskWithUsers =>
+    view === "mine" ? { ...task, items: mineItems(task) } : task;
+
   // Sempre a versão mais fresca da tarefa em edição (itens mudam no servidor).
-  const editingTask = editingTaskId ? (tasks.find((t) => t.id === editingTaskId) ?? null) : null;
+  const rawEditingTask = editingTaskId ? (tasks.find((t) => t.id === editingTaskId) ?? null) : null;
+  const editingTask = rawEditingTask ? taskForCurrentView(rawEditingTask) : null;
 
   const matchTask = (t: TaskWithUsers) =>
     !q ||
     t.title.toLowerCase().includes(q) ||
     t.content.toLowerCase().includes(q) ||
-    t.assignee.name.toLowerCase().includes(q) ||
+    (t.assignee?.name.toLowerCase().includes(q) ?? false) ||
     t.items.some((i) => i.text.toLowerCase().includes(q));
 
-  const visibleTasks = tasks.filter(
-    (t) =>
-      t.archived === showArchived &&
-      (view === "mine"
-        ? t.assigneeId === me.id || t.items.some((i) => i.assigneeId === me.id)
-        : true) &&
-      (view === "global" && personFilter ? t.assigneeId === personFilter : true) &&
-      matchTask(t)
-  );
+  const visibleTasks = tasks
+    .filter(
+      (t) =>
+        t.archived === showArchived &&
+        (view === "mine" ? t.assigneeId === me.id || mineItems(t).length > 0 : true) &&
+        (view === "global" && personFilter
+          ? t.assigneeId === personFilter || t.items.some((i) => i.assigneeId === personFilter)
+          : true)
+    )
+    .map(taskForCurrentView)
+    .filter(matchTask);
   const visibleNotes = notes.filter(
     (n) =>
       n.archived === showArchived &&
@@ -106,6 +117,9 @@ export default function TasksApp({
     onChange: (id: string, input: TaskInput) => run(() => updateTask(id, input)),
     onDelete: (id: string) => run(() => deleteTask(id)),
     onToggleItem: (itemId: string, done: boolean) => run(() => updateTaskItem(itemId, { done })),
+    onFailItem: (itemId: string, failed: boolean) => run(() => updateTaskItem(itemId, { failed })),
+    onCommentItem: (itemId: string, failureReason: string) =>
+      run(() => updateTaskItem(itemId, { failureReason })),
     onEditItem: (itemId: string, text: string) => run(() => updateTaskItem(itemId, { text })),
     onDeleteItem: (itemId: string) => run(() => deleteTaskItem(itemId)),
     onAssignItem: (itemId: string, assigneeId: string | null) =>
@@ -130,7 +144,12 @@ export default function TasksApp({
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-black/10 bg-(--background)/90 backdrop-blur dark:border-white/10">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-          <h1 className="text-xl font-semibold whitespace-nowrap">💡 Tarefas</h1>
+          <h1 className="text-xl font-semibold whitespace-nowrap">
+            🏗️ DBB Engenharia
+            <span className="ml-1.5 hidden text-sm font-normal opacity-60 sm:inline">
+              Workspace
+            </span>
+          </h1>
           <div className="relative mx-auto w-full max-w-md">
             <SearchIcon className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 opacity-50" />
             <input
@@ -230,8 +249,10 @@ export default function TasksApp({
             <NoteComposer onCreate={(input) => run(() => createNote(input))} />
           ) : (
             <TaskComposer
+              key={view}
               me={me}
               users={users}
+              defaultAssigneeId={view === "mine" ? me.id : null}
               onCreate={(input: CreateTaskInput) => run(() => createTask(input))}
             />
           ))}
@@ -270,6 +291,7 @@ export default function TasksApp({
                         onChange={(input) => taskHandlers.onChange(task.id, input)}
                         onDelete={() => taskHandlers.onDelete(task.id)}
                         onToggleItem={taskHandlers.onToggleItem}
+                        onFailItem={taskHandlers.onFailItem}
                       />
                     ))}
               </div>
@@ -287,6 +309,8 @@ export default function TasksApp({
           onDelete={() => taskHandlers.onDelete(editingTask.id)}
           onClose={() => setEditingTaskId(null)}
           onToggleItem={taskHandlers.onToggleItem}
+          onFailItem={taskHandlers.onFailItem}
+          onCommentItem={taskHandlers.onCommentItem}
           onEditItem={taskHandlers.onEditItem}
           onDeleteItem={taskHandlers.onDeleteItem}
           onAddItem={(text) => run(() => addTaskItem(editingTask.id, text))}

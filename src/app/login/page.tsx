@@ -13,7 +13,8 @@ export default async function LoginPage() {
   });
   return (
     <div className="flex min-h-screen flex-col items-center justify-center p-4">
-      <h1 className="mb-2 text-3xl font-semibold">💡 Tarefas</h1>
+      <h1 className="mb-1 text-3xl font-semibold">🏗️ DBB Engenharia</h1>
+      <p className="mb-2 text-sm tracking-widest uppercase opacity-60">Workspace</p>
       <p className="mb-8 text-sm opacity-60">Quem é você?</p>
       <LoginForm users={users} />
     </div>

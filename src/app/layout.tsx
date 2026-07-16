@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tarefas",
-  description: "Quadro de tarefas e anotações da equipe",
+  title: "DBB Engenharia Workspace",
+  description: "Quadro de tarefas e anotações da equipe DBB Engenharia",
 };
 
 export default function RootLayout({

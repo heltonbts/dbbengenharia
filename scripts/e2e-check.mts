@@ -85,6 +85,12 @@ await pl.getByText("te designou o afazer").first().waitFor({ timeout: 10000 });
 ok("Leonardo recebeu notificação de afazer designado");
 await pl.keyboard.press("Escape");
 
+// Leonardo marca o afazer designado a ele (na aba dele só o item dele aparece)
+await leoCard.locator("ul button").first().click();
+await pl.waitForTimeout(1500);
+await leoCard.getByText("1/1").waitFor({ timeout: 10000 });
+ok("Leonardo marcou o afazer designado a ele");
+
 // Filtro por pessoa (acompanhamento do chefe)
 await pd.getByRole("button", { name: "Guilherme", exact: true }).click();
 if (!(await pd.getByText("Revisar relatório [teste-e2e]").first().isVisible())) {
@@ -123,8 +129,8 @@ await pg.waitForURL(`${BASE}/`, { timeout: 10000 });
 const card = pg.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
 await card.waitFor({ timeout: 10000 });
 await card.getByText("Para mim").waitFor();
-await card.getByText("Ler o documento").waitFor();
-ok("Guilherme vê a tarefa com os afazeres em 'Minhas tarefas' como 'Para mim'");
+await card.getByText("Enviar comentários").waitFor();
+ok("Guilherme vê a tarefa em 'Minhas tarefas' como 'Para mim' com o afazer dele");
 
 // Notificação de tarefa atribuída
 await pg.getByTitle("Notificações").click();
@@ -132,23 +138,27 @@ await pg.getByText("te atribuiu a tarefa").first().waitFor({ timeout: 10000 });
 ok("Guilherme recebeu notificação 'Daniel te atribuiu a tarefa'");
 await pg.mouse.click(10, 300);
 
-// Marcar o primeiro afazer
-await card.locator("ul button").first().click();
-await pg.waitForTimeout(1500);
-await card.getByText("1/2").waitFor({ timeout: 10000 });
-if (!(await card.locator("ul span.line-through", { hasText: "Ler o documento" }).count())) {
-  fail("afazer marcado não ficou riscado");
+// Na aba global o afazer do Leonardo aparece, mas travado para o Guilherme
+await pg.getByRole("button", { name: "Tarefas globais" }).click();
+const gcard = pg.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
+await gcard.getByText("Ler o documento").waitFor({ timeout: 10000 });
+const leoRowCheck = gcard
+  .locator("li", { hasText: "Ler o documento" })
+  .locator("button")
+  .first();
+if (!(await leoRowCheck.isDisabled())) {
+  fail("Guilherme conseguiria marcar o afazer do Leonardo");
 }
-ok("Guilherme marcou 1 afazer → riscado e progresso '1/2'");
+ok("afazer do Leonardo aparece desabilitado para o Guilherme (permissão)");
 
-// Marcar o segundo afazer → tarefa conclui sozinha
-await card.locator("ul button").nth(1).click();
+// Guilherme marca o afazer dele → tarefa conclui sozinha (o do Leonardo já foi)
+await gcard.locator("li", { hasText: "Enviar comentários" }).locator("button").first().click();
 await pg.waitForTimeout(1500);
-await card.getByText("2/2").waitFor({ timeout: 10000 });
-if (!(await card.locator("h3.line-through").count())) {
+await gcard.getByText("2/2").waitFor({ timeout: 10000 });
+if (!(await gcard.locator("h3.line-through").count())) {
   fail("tarefa não foi concluída automaticamente com todos os afazeres marcados");
 }
-ok("todos os afazeres marcados → '2/2' e tarefa concluída automaticamente");
+ok("Guilherme marcou o afazer dele → '2/2' e tarefa concluída automaticamente");
 
 // Daniel acompanha: recarrega e vê o progresso do Guilherme
 await pd.reload();
@@ -161,6 +171,47 @@ await pd.getByTitle("Notificações").click();
 await pd.getByText("concluiu a tarefa").first().waitFor({ timeout: 10000 });
 ok("Daniel recebeu notificação 'Guilherme concluiu a tarefa'");
 await pd.mouse.click(10, 300);
+
+// Tarefa global SEM responsável → designar depois → aparece no pessoal
+await pd.getByText("Criar uma tarefa…").click();
+await pd.getByPlaceholder("Título").fill("Tarefa do quadro [teste-e2e]");
+await pd.getByRole("button", { name: "Criar", exact: true }).click();
+const freeCard = pd.locator("div.group", { hasText: "Tarefa do quadro [teste-e2e]" }).first();
+await freeCard.waitFor({ timeout: 10000 });
+await freeCard.getByText("Sem responsável").waitFor();
+ok("tarefa criada na global sem responsável → chip 'Sem responsável'");
+
+await pd.getByRole("button", { name: "Minhas tarefas" }).click();
+if (await pd.getByText("Tarefa do quadro [teste-e2e]").isVisible()) {
+  fail("tarefa sem responsável apareceu em 'Minhas tarefas' do Daniel");
+}
+ok("tarefa sem responsável não aparece no workspace de ninguém");
+
+// Funcionário não tem controles de edição numa tarefa que não é dele
+await pg.reload();
+await pg.getByRole("button", { name: "Tarefas globais" }).click();
+const freeCardG = pg.locator("div.group", { hasText: "Tarefa do quadro [teste-e2e]" }).first();
+await freeCardG.waitFor({ timeout: 10000 });
+await freeCardG.hover();
+if (await freeCardG.getByTitle("Excluir tarefa").count()) {
+  fail("Guilherme vê botão de excluir em tarefa que não é dele");
+}
+if (!(await freeCardG.getByTitle("Ver tarefa").count())) {
+  fail("botão de ver tarefa (lápis) não apareceu para o Guilherme");
+}
+ok("tarefa sem responsável: Guilherme só visualiza (sem editar/excluir)");
+
+// Designa ao Guilherme pelo modal
+await pd.getByRole("button", { name: "Tarefas globais" }).click();
+await freeCard.hover();
+await freeCard.getByTitle("Editar tarefa").click();
+await pd.getByLabel("Para:").selectOption({ label: "Guilherme" });
+await pd.getByRole("button", { name: "Fechar" }).click();
+// Escopado ao card certo: outro card de teste também diz "Para Guilherme".
+await freeCard.getByText("Para Guilherme").waitFor({ timeout: 10000 });
+await pg.reload();
+await pg.getByText("Tarefa do quadro [teste-e2e]").first().waitFor({ timeout: 10000 });
+ok("designada ao Guilherme depois → apareceu em 'Minhas tarefas' dele");
 
 // Privacidade: anotação do Daniel não pode aparecer
 await pg.getByRole("button", { name: "Anotações pessoais" }).click();

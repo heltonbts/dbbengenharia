@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSession, destroySession, requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
+import { canEditTask, canEditTaskItem } from "@/lib/permissions";
 import type { CreateTaskInput, NoteInput, TaskInput, TaskItemInput } from "@/lib/types";
 
 // ---------- Autenticação ----------
@@ -33,6 +35,29 @@ async function notify(userId: string, message: string) {
   await prisma.notification.create({ data: { userId, message } });
 }
 
+async function notifyMany(
+  userIds: Array<string | null | undefined>,
+  message: string,
+  exceptUserId?: string
+) {
+  const ids = [...new Set(userIds)].filter(
+    (id): id is string => Boolean(id) && id !== exceptUserId
+  );
+  await Promise.all(ids.map((id) => notify(id, message)));
+}
+
+async function getDanielId() {
+  const daniel = await prisma.user.findUnique({
+    where: { username: "daniel" },
+    select: { id: true },
+  });
+  return daniel?.id ?? null;
+}
+
+function assertAllowed(allowed: boolean) {
+  if (!allowed) throw new Error("Você só pode editar tarefas e afazeres atribuídos a você.");
+}
+
 export async function markNotificationsRead() {
   const user = await requireSessionUser();
   await prisma.notification.updateMany({
@@ -46,8 +71,13 @@ export async function markNotificationsRead() {
 
 export async function createTask(input: CreateTaskInput) {
   const user = await requireSessionUser();
+  const taskAssigneeId = user.role === "ADMIN" ? (input.assigneeId ?? null) : user.id;
   const items = (input.items ?? [])
-    .map((i) => ({ text: i.text.trim(), assigneeId: i.assigneeId ?? null }))
+    .map((i) => ({
+      text: i.text.trim(),
+      assigneeId:
+        user.role === "ADMIN" ? (i.assigneeId ?? null) : i.assigneeId === user.id ? user.id : null,
+    }))
     .filter((i) => i.text);
   if (!input.title?.trim() && !input.content?.trim() && items.length === 0) return;
   const task = await prisma.task.create({
@@ -56,13 +86,19 @@ export async function createTask(input: CreateTaskInput) {
       content: input.content?.trim() ?? "",
       color: input.color ?? "default",
       pinned: input.pinned ?? false,
-      creatorId: user.id,
-      assigneeId: input.assigneeId ?? user.id,
-      items: { create: items.map((i, order) => ({ ...i, order })) },
+      creator: { connect: { id: user.id } },
+      assignee: taskAssigneeId ? { connect: { id: taskAssigneeId } } : undefined,
+      items: {
+        create: items.map((i, order) => ({
+          text: i.text,
+          order,
+          assignee: i.assigneeId ? { connect: { id: i.assigneeId } } : undefined,
+        })),
+      },
     },
   });
   const label = task.title || "sem título";
-  if (task.assigneeId !== user.id) {
+  if (task.assigneeId && task.assigneeId !== user.id) {
     await notify(task.assigneeId, `${user.name} te atribuiu a tarefa "${label}"`);
   }
   for (const i of items) {
@@ -77,17 +113,33 @@ export async function updateTask(id: string, input: TaskInput) {
   const user = await requireSessionUser();
   const before = await prisma.task.findUnique({ where: { id } });
   if (!before) return;
-  const task = await prisma.task.update({ where: { id }, data: input });
+  assertAllowed(canEditTask(user, before));
+  if (user.role !== "ADMIN" && input.assigneeId !== undefined) {
+    throw new Error("Só Daniel pode reatribuir tarefas.");
+  }
+  const { assigneeId, ...taskInput } = input;
+  const data: Prisma.TaskUpdateInput = { ...taskInput };
+  if (assigneeId !== undefined) {
+    data.assignee = assigneeId ? { connect: { id: assigneeId } } : { disconnect: true };
+  }
+  const task = await prisma.task.update({ where: { id }, data });
   // Concluir/reabrir a tarefa reflete em todos os itens da checklist.
   if (input.done !== undefined) {
-    await prisma.taskItem.updateMany({ where: { taskId: id }, data: { done: input.done } });
+    await prisma.taskItem.updateMany({
+      where: { taskId: id },
+      data: input.done ? { done: true, failed: false, failureReason: "" } : { done: false },
+    });
   }
   const label = task.title || "sem título";
   if (input.assigneeId && input.assigneeId !== before.assigneeId && input.assigneeId !== user.id) {
     await notify(input.assigneeId, `${user.name} te atribuiu a tarefa "${label}"`);
   }
-  if (input.done === true && !before.done && task.creatorId !== user.id) {
-    await notify(task.creatorId, `${user.name} concluiu a tarefa "${label}"`);
+  if (input.done === true && !before.done) {
+    await notifyMany(
+      [task.creatorId, await getDanielId()],
+      `${user.name} concluiu a tarefa "${label}"`,
+      user.id
+    );
   }
   revalidatePath("/");
 }
@@ -96,9 +148,7 @@ export async function deleteTask(id: string) {
   const user = await requireSessionUser();
   const task = await prisma.task.findUnique({ where: { id } });
   if (!task) return;
-  const allowed =
-    user.role === "ADMIN" || task.creatorId === user.id || task.assigneeId === user.id;
-  if (!allowed) throw new Error("Só o criador, o responsável ou o chefe podem excluir a tarefa.");
+  assertAllowed(canEditTask(user, task));
   await prisma.task.delete({ where: { id } });
   revalidatePath("/");
 }
@@ -106,7 +156,10 @@ export async function deleteTask(id: string) {
 // ---------- Itens de checklist ----------
 
 export async function addTaskItem(taskId: string, text: string) {
-  await requireSessionUser();
+  const user = await requireSessionUser();
+  const task = await prisma.task.findUnique({ where: { id: taskId } });
+  if (!task) return;
+  assertAllowed(canEditTask(user, task));
   const trimmed = text.trim();
   if (!trimmed) return;
   const order = await prisma.taskItem.count({ where: { taskId } });
@@ -119,7 +172,38 @@ export async function updateTaskItem(id: string, input: TaskItemInput) {
   const user = await requireSessionUser();
   const before = await prisma.taskItem.findUnique({ where: { id }, include: { task: true } });
   if (!before) return;
-  const item = await prisma.taskItem.update({ where: { id }, data: input });
+  assertAllowed(canEditTaskItem(user, before, before.task));
+  if (user.role !== "ADMIN" && input.assigneeId !== undefined) {
+    throw new Error("Só Daniel pode reatribuir afazeres.");
+  }
+  const data: Prisma.TaskItemUpdateInput = {};
+  if (input.text !== undefined) {
+    const text = input.text.trim();
+    if (!text) return;
+    data.text = text;
+  }
+  if (input.done !== undefined) {
+    data.done = input.done;
+    if (input.done) {
+      data.failed = false;
+      data.failureReason = "";
+    }
+  }
+  if (input.failed !== undefined) {
+    data.failed = input.failed;
+    if (input.failed) {
+      data.done = false;
+    } else {
+      data.failureReason = "";
+    }
+  }
+  if (input.failureReason !== undefined) {
+    data.failureReason = input.failureReason.trim();
+  }
+  if (input.assigneeId !== undefined) {
+    data.assignee = input.assigneeId ? { connect: { id: input.assigneeId } } : { disconnect: true };
+  }
+  const item = await prisma.taskItem.update({ where: { id }, data });
   const label = before.task.title || "sem título";
   if (input.assigneeId && input.assigneeId !== before.assigneeId && input.assigneeId !== user.id) {
     await notify(
@@ -127,20 +211,57 @@ export async function updateTaskItem(id: string, input: TaskItemInput) {
       `${user.name} te designou o afazer "${item.text}" em "${label}"`
     );
   }
+  if (input.done === true && !before.done) {
+    await notifyMany(
+      [await getDanielId()],
+      `${user.name} concluiu o afazer "${item.text}" em "${label}"`,
+      user.id
+    );
+  }
+  if (input.failed === true && !before.failed) {
+    const reason = item.failureReason ? ` Motivo: ${item.failureReason}` : "";
+    await notifyMany(
+      [await getDanielId()],
+      `${user.name} marcou que não conseguiu fazer "${item.text}" em "${label}".${reason}`,
+      user.id
+    );
+  }
+  if (
+    input.failureReason !== undefined &&
+    item.failed &&
+    item.failureReason &&
+    item.failureReason !== before.failureReason
+  ) {
+    await notifyMany(
+      [await getDanielId()],
+      `${user.name} comentou por que não conseguiu fazer "${item.text}" em "${label}": ${item.failureReason}`,
+      user.id
+    );
+  }
+  if (input.failed === true) {
+    await prisma.task.update({ where: { id: item.taskId }, data: { done: false } });
+  }
   // Tarefa acompanha a checklist: concluída quando todos os itens estão marcados.
   if (input.done !== undefined) {
     const pending = await prisma.taskItem.count({ where: { taskId: item.taskId, done: false } });
     const nowDone = pending === 0;
     await prisma.task.update({ where: { id: item.taskId }, data: { done: nowDone } });
-    if (nowDone && !before.task.done && before.task.creatorId !== user.id) {
-      await notify(before.task.creatorId, `${user.name} concluiu a tarefa "${label}"`);
+    if (nowDone && !before.task.done) {
+      await notifyMany(
+        [before.task.creatorId, await getDanielId()],
+        `${user.name} concluiu a tarefa "${label}"`,
+        user.id
+      );
     }
   }
   revalidatePath("/");
 }
 
 export async function deleteTaskItem(id: string) {
-  await requireSessionUser();
+  const user = await requireSessionUser();
+  const item = await prisma.taskItem.findUnique({ where: { id }, include: { task: true } });
+  if (!item) return;
+  assertAllowed(canEditTaskItem(user, item, item.task));
   await prisma.taskItem.delete({ where: { id } });
   revalidatePath("/");
 }

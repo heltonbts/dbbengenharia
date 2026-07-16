@@ -10,12 +10,15 @@ import { CloseIcon, PinFilledIcon, PinIcon } from "./icons";
 export default function TaskComposer({
   me,
   users,
+  defaultAssigneeId,
   onCreate,
 }: {
   me: SessionUser;
   users: UserLite[];
+  defaultAssigneeId: string | null;
   onCreate: (input: CreateTaskInput) => void;
 }) {
+  const isAdmin = me.role === "ADMIN";
   const [expanded, setExpanded] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -23,7 +26,7 @@ export default function TaskComposer({
   const [itemDraft, setItemDraft] = useState("");
   const [color, setColor] = useState("default");
   const [pinned, setPinned] = useState(false);
-  const [assigneeId, setAssigneeId] = useState(me.id);
+  const [assigneeId, setAssigneeId] = useState<string | null>(defaultAssigneeId);
   const ref = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
@@ -46,9 +49,9 @@ export default function TaskComposer({
     setItemDraft("");
     setColor("default");
     setPinned(false);
-    setAssigneeId(me.id);
+    setAssigneeId(defaultAssigneeId);
     setExpanded(false);
-  }, [title, content, items, itemDraft, color, pinned, assigneeId, me.id, onCreate]);
+  }, [title, content, items, itemDraft, color, pinned, assigneeId, defaultAssigneeId, onCreate]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -113,13 +116,15 @@ export default function TaskComposer({
             <li key={i} className="flex items-center gap-2 text-sm">
               <span className="h-4 w-4 shrink-0 rounded-full border-2 border-black/30 dark:border-white/40" />
               <span className="min-w-0 flex-1 break-words">{item.text}</span>
-              <ItemAssigneeSelect
-                users={users}
-                value={item.assigneeId ?? null}
-                onChange={(assigneeId) =>
-                  setItems(items.map((it, j) => (j === i ? { ...it, assigneeId } : it)))
-                }
-              />
+              {isAdmin && (
+                <ItemAssigneeSelect
+                  users={users}
+                  value={item.assigneeId ?? null}
+                  onChange={(assigneeId) =>
+                    setItems(items.map((it, j) => (j === i ? { ...it, assigneeId } : it)))
+                  }
+                />
+              )}
               <IconButton
                 title="Remover item"
                 onClick={() => setItems(items.filter((_, j) => j !== i))}
@@ -149,7 +154,11 @@ export default function TaskComposer({
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
           <div className="flex items-center gap-2">
             <ColorButton value={color} onSelect={setColor} />
-            <AssigneeSelect users={users} value={assigneeId} onChange={setAssigneeId} />
+            {isAdmin ? (
+              <AssigneeSelect users={users} value={assigneeId} onChange={setAssigneeId} />
+            ) : (
+              <span className="text-sm opacity-60">Para: mim</span>
+            )}
           </div>
           <button
             type="button"

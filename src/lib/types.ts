@@ -23,14 +23,20 @@ export type TaskInput = {
   pinned?: boolean;
   archived?: boolean;
   done?: boolean;
-  assigneeId?: string;
+  assigneeId?: string | null;
 };
 
 export type NewItem = { text: string; assigneeId?: string | null };
 
 export type CreateTaskInput = TaskInput & { items?: NewItem[] };
 
-export type TaskItemInput = { text?: string; done?: boolean; assigneeId?: string | null };
+export type TaskItemInput = {
+  text?: string;
+  done?: boolean;
+  failed?: boolean;
+  failureReason?: string;
+  assigneeId?: string | null;
+};
 
 export type NoteInput = {
   title?: string;

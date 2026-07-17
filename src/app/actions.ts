@@ -187,18 +187,35 @@ export async function updateTaskItem(id: string, input: TaskItemInput) {
     if (input.done) {
       data.failed = false;
       data.failureReason = "";
+      data.inProgress = false;
+      data.progressReason = "";
     }
   }
   if (input.failed !== undefined) {
     data.failed = input.failed;
     if (input.failed) {
       data.done = false;
+      data.inProgress = false;
+      data.progressReason = "";
     } else {
       data.failureReason = "";
     }
   }
   if (input.failureReason !== undefined) {
     data.failureReason = input.failureReason.trim();
+  }
+  if (input.inProgress !== undefined) {
+    data.inProgress = input.inProgress;
+    if (input.inProgress) {
+      data.done = false;
+      data.failed = false;
+      data.failureReason = "";
+    } else {
+      data.progressReason = "";
+    }
+  }
+  if (input.progressReason !== undefined && input.inProgress !== false) {
+    data.progressReason = input.progressReason.trim();
   }
   if (input.assigneeId !== undefined) {
     data.assignee = input.assigneeId ? { connect: { id: input.assigneeId } } : { disconnect: true };
@@ -238,7 +255,28 @@ export async function updateTaskItem(id: string, input: TaskItemInput) {
       user.id
     );
   }
-  if (input.failed === true) {
+  if (input.inProgress === true && !before.inProgress) {
+    const reason = item.progressReason ? ` Motivo: ${item.progressReason}` : "";
+    await notifyMany(
+      [await getDanielId()],
+      `${user.name} marcou "${item.text}" em "${label}" como em andamento.${reason}`,
+      user.id
+    );
+  }
+  if (
+    input.progressReason !== undefined &&
+    before.inProgress &&
+    item.inProgress &&
+    item.progressReason &&
+    item.progressReason !== before.progressReason
+  ) {
+    await notifyMany(
+      [await getDanielId()],
+      `${user.name} comentou por que "${item.text}" em "${label}" está em andamento: ${item.progressReason}`,
+      user.id
+    );
+  }
+  if (input.failed === true || input.inProgress === true) {
     await prisma.task.update({ where: { id: item.taskId }, data: { done: false } });
   }
   // Tarefa acompanha a checklist: concluída quando todos os itens estão marcados.

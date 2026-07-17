@@ -6,7 +6,7 @@ import type { SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/type
 import AssigneeSelect, { ItemAssigneeSelect } from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
 import IconButton from "./IconButton";
-import { CheckCircle, FailCircle } from "./TaskCard";
+import { CheckCircle, FailCircle, ProgressCircle } from "./TaskCard";
 import { ArchiveIcon, CloseIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
 
 export default function TaskModal({
@@ -19,6 +19,8 @@ export default function TaskModal({
   onToggleItem,
   onFailItem,
   onCommentItem,
+  onProgressItem,
+  onProgressCommentItem,
   onEditItem,
   onDeleteItem,
   onAddItem,
@@ -33,6 +35,8 @@ export default function TaskModal({
   onToggleItem: (itemId: string, done: boolean) => void;
   onFailItem: (itemId: string, failed: boolean) => void;
   onCommentItem: (itemId: string, failureReason: string) => void;
+  onProgressItem: (itemId: string, inProgress: boolean, progressReason?: string) => void;
+  onProgressCommentItem: (itemId: string, progressReason: string) => void;
   onEditItem: (itemId: string, text: string) => void;
   onDeleteItem: (itemId: string) => void;
   onAddItem: (text: string) => void;
@@ -156,6 +160,12 @@ export default function TaskModal({
                     disabled={!canEditItem}
                     onToggle={() => onToggleItem(item.id, !item.done)}
                   />
+                  <ProgressCircle
+                    small
+                    inProgress={item.inProgress}
+                    disabled={!canEditItem}
+                    onToggle={() => onProgressItem(item.id, !item.inProgress)}
+                  />
                   <FailCircle
                     small
                     failed={item.failed}
@@ -177,7 +187,9 @@ export default function TaskModal({
                         ? "line-through opacity-60"
                         : item.failed
                           ? "text-red-700 dark:text-red-300"
-                          : ""
+                          : item.inProgress
+                            ? "text-blue-700 dark:text-blue-300"
+                            : ""
                     }`}
                   />
                   {item.failed && (
@@ -194,6 +206,22 @@ export default function TaskModal({
                       rows={2}
                       placeholder="Por que não conseguiu?"
                       className="mt-1 w-full resize-none rounded border border-red-600/20 bg-red-600/10 px-2 py-1 text-xs text-red-800 outline-none placeholder:text-red-800/50 focus:border-red-600/50 dark:text-red-200 dark:placeholder:text-red-200/50"
+                    />
+                  )}
+                  {item.inProgress && (
+                    <textarea
+                      key={`${item.id}-${item.progressReason}`}
+                      defaultValue={item.progressReason}
+                      readOnly={!canEditItem}
+                      onBlur={(e) => {
+                        const progressReason = e.target.value.trim();
+                        if (progressReason !== item.progressReason) {
+                          onProgressCommentItem(item.id, progressReason);
+                        }
+                      }}
+                      rows={2}
+                      placeholder="Por que está em andamento?"
+                      className="mt-1 w-full resize-none rounded border border-blue-600/20 bg-blue-600/10 px-2 py-1 text-xs text-blue-800 outline-none placeholder:text-blue-800/50 focus:border-blue-600/50 dark:text-blue-200 dark:placeholder:text-blue-200/50"
                     />
                   )}
                 </div>

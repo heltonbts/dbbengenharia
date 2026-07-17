@@ -35,6 +35,8 @@ export type TaskItemInput = {
   done?: boolean;
   failed?: boolean;
   failureReason?: string;
+  inProgress?: boolean;
+  progressReason?: string;
   assigneeId?: string | null;
 };
 

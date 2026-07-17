@@ -39,6 +39,7 @@ Gotcha do roteiro: tarefa criada na aba "Minhas tarefas" mas atribuída a outra 
 
 ## Gotchas
 
+- As abas trocam por clique instantaneamente, mas o arrasto estilo canvas e as setas ← → animam por 300ms; durante a animação os DOIS painéis coexistem no DOM — locators estritos (`getByText`) podem resolver 2 elementos. Depois de arrastar/usar setas, espere ~600ms antes de localizar conteúdo.
 - `npm run build` e `npm run dev` compartilham `.next/`; rode um de cada vez e reinicie o dev depois de um build.
 - Warning de SSL do driver pg no log é conhecido e inofensivo.
 - O banco é o Neon real — sempre limpar dados de teste (o roteiro já limpa o que tem `[teste-e2e]`).

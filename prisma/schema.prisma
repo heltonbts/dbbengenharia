@@ -45,9 +45,11 @@ model Task {
 model TaskItem {
   id            String  @id @default(cuid())
   text          String
-  done          Boolean @default(false)
-  failed        Boolean @default(false)
-  failureReason String  @default("")
+  done           Boolean @default(false)
+  failed         Boolean @default(false)
+  failureReason  String  @default("")
+  inProgress     Boolean @default(false)
+  progressReason String  @default("")
   order         Int     @default(0)
   task          Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
   taskId        String

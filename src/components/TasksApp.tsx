@@ -30,6 +30,7 @@ import type {
   UserLite,
 } from "@/lib/types";
 import { labelStyle } from "@/lib/labels";
+import { WHATS_NEW_VERSION } from "@/lib/whatsNew";
 import CalendarView from "./CalendarView";
 import LabelsManager from "./LabelsManager";
 import NotificationsBell from "./NotificationsBell";
@@ -39,7 +40,8 @@ import NoteModal from "./NoteModal";
 import TaskCard from "./TaskCard";
 import TaskComposer from "./TaskComposer";
 import TaskModal from "./TaskModal";
-import { ArchiveIcon, ChevronDownIcon, SearchIcon, TagIcon } from "./icons";
+import WhatsNewModal from "./WhatsNewModal";
+import { ArchiveIcon, ChevronDownIcon, SearchIcon, SparkleIcon, TagIcon } from "./icons";
 
 type View = "mine" | "global" | "calendar" | "notes";
 
@@ -53,6 +55,8 @@ const TABS: [View, string][] = [
 ];
 
 const PANEL_PCT = 100 / 3;
+
+const SEEN_KEY = "dbb-novidades";
 
 /** Só três painéis existem na pista (anterior, atual, próximo) — a lista de abas circula. */
 const step = (index: number, dir: number) => VIEWS[(index + dir + VIEWS.length) % VIEWS.length];
@@ -82,6 +86,7 @@ export default function TasksApp({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [managingLabels, setManagingLabels] = useState(false);
+  const [whatsNew, setWhatsNew] = useState(false);
   // Ocultar checklists para compactar o quadro: chave global + exceções por tarefa.
   const [hideAllItems, setHideAllItems] = useState(false);
   const [collapseOverride, setCollapseOverride] = useState<Record<string, boolean>>({});
@@ -104,6 +109,21 @@ export default function TasksApp({
   const suppressClick = useRef(false);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
+
+  // Novidades da versão: aparece uma vez por navegador (nada é gravado no banco).
+  // Espera o quadro pintar antes de subir o pop-up — e ler o localStorage no
+  // primeiro render quebraria a hidratação (no servidor ele não existe).
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (localStorage.getItem(SEEN_KEY) !== WHATS_NEW_VERSION) setWhatsNew(true);
+    }, 400);
+    return () => clearTimeout(t);
+  }, []);
+
+  const closeWhatsNew = useCallback(() => {
+    localStorage.setItem(SEEN_KEY, WHATS_NEW_VERSION);
+    setWhatsNew(false);
+  }, []);
 
   // Puxa novidades dos outros usuários (tarefas e notificações) periodicamente.
   useEffect(() => {
@@ -277,7 +297,7 @@ export default function TasksApp({
   // Setas do teclado também navegam (fora de inputs e modais).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editingTaskId || editingNote || managingLabels) return;
+      if (editingTaskId || editingNote || managingLabels || whatsNew) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (e.key === "ArrowRight") go(1);
@@ -285,7 +305,7 @@ export default function TasksApp({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, editingTaskId, editingNote, managingLabels]);
+  }, [go, editingTaskId, editingNote, managingLabels, whatsNew]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (settle || draggingId || (e.pointerType === "mouse" && e.button !== 0)) return;
@@ -552,6 +572,15 @@ export default function TasksApp({
             Salvando…
           </span>
           <div className="flex items-center gap-2 whitespace-nowrap">
+            <button
+              type="button"
+              title="Ver as novidades do quadro"
+              aria-label="Ver as novidades do quadro"
+              onClick={() => setWhatsNew(true)}
+              className="rounded-full p-2 opacity-60 transition hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
+            >
+              <SparkleIcon className="h-5 w-5" />
+            </button>
             <NotificationsBell
               notifications={notifications}
               onOpen={() => run(() => markNotificationsRead())}
@@ -690,6 +719,7 @@ export default function TasksApp({
         />
       )}
       {managingLabels && <LabelsManager labels={labels} onClose={() => setManagingLabels(false)} />}
+      {whatsNew && <WhatsNewModal onClose={closeWhatsNew} />}
     </div>
   );
 }

@@ -151,3 +151,11 @@ export function PlusIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function SparkleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 2l1.9 5.6L19.5 9.5 13.9 11.4 12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zm6.5 10l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6zM6 14l.7 2.1 2.1.7-2.1.7L6 19.6l-.7-2.1-2.1-.7 2.1-.7L6 14z" />
+    </Svg>
+  );
+}

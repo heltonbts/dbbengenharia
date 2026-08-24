@@ -22,6 +22,15 @@ async function login(page: Page, name: string, password = "1234") {
   await page.getByRole("button", { name: "Entrar" }).click();
 }
 
+/** O pop-up de novidades abre uma vez por navegador e tapa o quadro. */
+async function fecharNovidades(page: Page) {
+  await page
+    .getByRole("dialog", { name: "Novidades" })
+    .getByRole("button", { name: "Entendi" })
+    .click({ timeout: 10000 })
+    .catch(() => {});
+}
+
 const browser = await chromium.launch();
 
 // --- Sessão do Daniel ---
@@ -36,6 +45,23 @@ await login(pd, "Daniel");
 await pd.waitForURL(`${BASE}/`, { timeout: 10000 });
 await pd.getByText("Daniel 👑").waitFor();
 ok("login do Daniel → redireciona pra home, mostra 'Daniel 👑'");
+
+// Pop-up de novidades da versão: abre sozinho no primeiro acesso de cada navegador
+const novidades = pd.getByRole("dialog", { name: "Novidades" });
+await novidades.waitFor({ timeout: 10000 });
+await novidades.getByRole("heading", { name: "Marcadores" }).waitFor();
+await fecharNovidades(pd);
+await novidades.waitFor({ state: "hidden", timeout: 5000 });
+await pd.reload();
+await pd.waitForTimeout(1500);
+if (await pd.getByRole("dialog", { name: "Novidades" }).count()) {
+  fail("pop-up de novidades voltou depois de fechado");
+}
+await pd.getByTitle("Ver as novidades do quadro").click();
+await pd.getByRole("dialog", { name: "Novidades" }).waitFor({ timeout: 5000 });
+await pd.keyboard.press("Escape");
+await pd.waitForTimeout(300);
+ok("pop-up de novidades: abre no primeiro acesso, some depois de visto e volta pelo ✨");
 
 // Criar tarefa para o Guilherme com checklist de 2 afazeres
 await pd.getByText("Criar uma tarefa…").click();
@@ -71,6 +97,7 @@ const leo = await browser.newContext();
 const pl = await leo.newPage();
 await login(pl, "Leonardo");
 await pl.waitForURL(`${BASE}/`, { timeout: 10000 });
+await fecharNovidades(pl);
 const leoCard = pl.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
 await leoCard.waitFor({ timeout: 10000 });
 await leoCard.getByText("eu", { exact: true }).waitFor();
@@ -121,6 +148,7 @@ const gui = await browser.newContext();
 const pg = await gui.newPage();
 await login(pg, "Guilherme");
 await pg.waitForURL(`${BASE}/`, { timeout: 10000 });
+await fecharNovidades(pg);
 
 const card = pg.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
 await card.waitFor({ timeout: 10000 });

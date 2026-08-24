@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 
-export type { Note, Notification } from "@/generated/prisma/client";
+export type { Label, Note, Notification } from "@/generated/prisma/client";
 
 export type UserLite = { id: string; name: string; username: string };
 
@@ -10,6 +10,7 @@ export type TaskWithUsers = Prisma.TaskGetPayload<{
   include: {
     creator: { select: { id: true; name: true } };
     assignee: { select: { id: true; name: true } };
+    labels: true;
     items: { include: { assignee: { select: { id: true; name: true } } } };
   };
 }>;
@@ -24,11 +25,13 @@ export type TaskInput = {
   archived?: boolean;
   done?: boolean;
   assigneeId?: string | null;
+  // Prazo no formato "AAAA-MM-DD" (string vazia ou null limpa).
+  dueDate?: string | null;
 };
 
 export type NewItem = { text: string; assigneeId?: string | null };
 
-export type CreateTaskInput = TaskInput & { items?: NewItem[] };
+export type CreateTaskInput = TaskInput & { items?: NewItem[]; labelIds?: string[] };
 
 export type TaskItemInput = {
   text?: string;
@@ -47,3 +50,5 @@ export type NoteInput = {
   pinned?: boolean;
   archived?: boolean;
 };
+
+export type LabelInput = { name?: string; color?: string };

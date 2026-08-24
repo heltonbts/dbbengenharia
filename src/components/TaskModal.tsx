@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toDateInput } from "@/lib/dates";
 import { canEditTask, canEditTaskItem } from "@/lib/permissions";
-import type { SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/types";
+import type { Label, SessionUser, TaskInput, TaskWithUsers, UserLite } from "@/lib/types";
 import AssigneeSelect, { ItemAssigneeSelect } from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
+import DueDateInput from "./DueDateInput";
 import IconButton from "./IconButton";
+import LabelPicker, { LabelChips } from "./LabelPicker";
 import { CheckCircle, FailCircle, ProgressCircle } from "./TaskCard";
 import { ArchiveIcon, CloseIcon, PinFilledIcon, PinIcon, TrashIcon, UnarchiveIcon } from "./icons";
 
@@ -13,6 +16,7 @@ export default function TaskModal({
   task,
   me,
   users,
+  labels,
   onSave,
   onDelete,
   onClose,
@@ -25,10 +29,13 @@ export default function TaskModal({
   onDeleteItem,
   onAddItem,
   onAssignItem,
+  onToggleLabel,
+  onManageLabels,
 }: {
   task: TaskWithUsers;
   me: SessionUser;
   users: UserLite[];
+  labels: Label[];
   onSave: (input: TaskInput) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -41,6 +48,8 @@ export default function TaskModal({
   onDeleteItem: (itemId: string) => void;
   onAddItem: (text: string) => void;
   onAssignItem: (itemId: string, assigneeId: string | null) => void;
+  onToggleLabel: (labelId: string, on: boolean) => void;
+  onManageLabels?: () => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [content, setContent] = useState(task.content);
@@ -48,6 +57,7 @@ export default function TaskModal({
   const [pinned, setPinned] = useState(task.pinned);
   const [archived, setArchived] = useState(task.archived);
   const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
+  const [dueDate, setDueDate] = useState(toDateInput(task.dueDate));
   const [itemDraft, setItemDraft] = useState("");
 
   const isAdmin = me.role === "ADMIN";
@@ -64,10 +74,11 @@ export default function TaskModal({
       color !== task.color ||
       pinned !== task.pinned ||
       archived !== task.archived ||
+      dueDate !== toDateInput(task.dueDate) ||
       (isAdmin && assigneeId !== task.assigneeId);
     if (changed) {
       // Funcionário não pode reatribuir: só o admin manda assigneeId ao servidor.
-      const input: TaskInput = { title, content, color, pinned, archived };
+      const input: TaskInput = { title, content, color, pinned, archived, dueDate };
       if (isAdmin) input.assigneeId = assigneeId;
       onSave(input);
     }
@@ -82,6 +93,7 @@ export default function TaskModal({
     pinned,
     archived,
     assigneeId,
+    dueDate,
     itemDraft,
     task,
     onSave,
@@ -147,6 +159,11 @@ export default function TaskModal({
           placeholder="Descrição (opcional)"
           rows={3}
           className="max-h-[40vh] w-full resize-none bg-transparent px-4 py-2 text-sm outline-none placeholder:opacity-50"
+        />
+        <LabelChips
+          labels={task.labels}
+          onRemove={canEdit ? (labelId) => onToggleLabel(labelId, false) : undefined}
+          className="px-4 pb-1"
         />
         <ul className="max-h-[35vh] space-y-1 overflow-y-auto px-4 pb-2">
           {task.items.map((item) => {
@@ -266,6 +283,16 @@ export default function TaskModal({
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && <ColorButton value={color} onSelect={setColor} />}
+            {canEdit && (
+              <LabelPicker
+                labels={labels}
+                selected={task.labels.map((l) => l.id)}
+                isAdmin={isAdmin}
+                onToggle={onToggleLabel}
+                onManage={onManageLabels}
+              />
+            )}
+            <DueDateInput value={dueDate} onChange={setDueDate} disabled={!canEdit} />
             <AssigneeSelect
               users={users}
               value={assigneeId}

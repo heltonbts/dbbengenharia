@@ -1,8 +1,8 @@
-/* Roteiro de verificação E2E — requer dev server em localhost:3000. Roda com `npm run e2e`. */
+/* Roteiro de verificação E2E — requer dev server (BASE, padrão localhost:3000). Roda com `npm run e2e`. */
 import "dotenv/config";
 import { chromium, type Page } from "playwright";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE ?? "http://localhost:3000";
 const SHOT = process.env.SHOT_DIR ?? "/tmp";
 let step = 0;
 
@@ -60,11 +60,7 @@ await tcard.hover();
 await tcard.getByTitle("Editar tarefa").click();
 await pd.getByPlaceholder("Título").fill("Revisar relatório [teste-e2e] v2");
 // 1ª linha de afazer do modal (o texto fica em <input>, então seleciona pela estrutura)
-await pd
-  .locator("li:has(select)")
-  .first()
-  .locator("select")
-  .selectOption({ label: "Leonardo" });
+await pd.locator("li:has(select)").first().locator("select").selectOption({ label: "Leonardo" });
 await pd.waitForTimeout(1500);
 await pd.getByRole("button", { name: "Fechar" }).click();
 await pd.getByText("Revisar relatório [teste-e2e] v2").first().waitFor({ timeout: 10000 });
@@ -100,7 +96,7 @@ await pd.getByRole("button", { name: "David", exact: true }).click();
 if (await pd.getByText("Revisar relatório [teste-e2e]").first().isVisible()) {
   fail("filtro 'David' ainda mostra tarefa do Guilherme");
 }
-await pd.getByRole("button", { name: "Todos", exact: true }).click();
+await pd.getByRole("button", { name: "Todas as pessoas" }).click();
 ok("filtro por pessoa na aba global funciona (Guilherme mostra, David esconde)");
 
 // Anotação pessoal do Daniel
@@ -142,10 +138,7 @@ await pg.mouse.click(10, 300);
 await pg.getByRole("button", { name: "Tarefas globais" }).click();
 const gcard = pg.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).first();
 await gcard.getByText("Ler o documento").waitFor({ timeout: 10000 });
-const leoRowCheck = gcard
-  .locator("li", { hasText: "Ler o documento" })
-  .locator("button")
-  .first();
+const leoRowCheck = gcard.locator("li", { hasText: "Ler o documento" }).locator("button").first();
 if (!(await leoRowCheck.isDisabled())) {
   fail("Guilherme conseguiria marcar o afazer do Leonardo");
 }
@@ -213,6 +206,111 @@ await pg.reload();
 await pg.getByText("Tarefa do quadro [teste-e2e]").first().waitFor({ timeout: 10000 });
 ok("designada ao Guilherme depois → apareceu em 'Minhas tarefas' dele");
 
+// --- Marcadores, prazo/calendário, descrição completa e mover card ---
+
+// Marcador criado na hora pelo Daniel, direto do card
+await pd.getByRole("button", { name: "Tarefas globais" }).click();
+await freeCard.hover();
+await freeCard.getByTitle("Marcadores").click();
+const labelDraft = pd.getByPlaceholder("Novo marcador (Enter)");
+await labelDraft.fill("Aguardando IQUAMA [teste-e2e]");
+await labelDraft.press("Enter");
+// O chip no card é o único com o botão de tirar o marcador (a lista do pop-up não tem).
+await freeCard.getByTitle('Tirar "Aguardando IQUAMA [teste-e2e]"').waitFor({ timeout: 10000 });
+ok("Daniel criou um marcador na hora e ele grudou no card");
+
+// Prazo + descrição longa pelo modal
+const now = new Date();
+const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+const dueDay = Math.min(now.getDate() + 3, lastDay);
+const due = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(dueDay).padStart(2, "0")}`;
+const dueChip = `${String(dueDay).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+await freeCard.getByTitle("Editar tarefa").click();
+await pd
+  .getByPlaceholder("Descrição (opcional)")
+  .fill(Array.from({ length: 14 }, (_, i) => `Linha ${i} da descrição comprida`).join("\n"));
+await pd.getByRole("dialog").getByLabel("Prazo", { exact: true }).fill(due);
+await pd.getByRole("button", { name: "Fechar" }).click();
+await freeCard.getByText(dueChip).waitFor({ timeout: 10000 });
+ok(`prazo ${dueChip} salvo no modal e chip aparece no card`);
+
+// Descrição completa: "ver mais" cresce o card
+const verMais = freeCard.getByRole("button", { name: "ver mais" });
+await verMais.waitFor({ timeout: 10000 });
+const hBefore = (await freeCard.boundingBox())!.height;
+await verMais.click();
+await pd.waitForTimeout(300);
+const hAfter = (await freeCard.boundingBox())!.height;
+if (hAfter <= hBefore) fail(`'ver mais' não expandiu a descrição (${hBefore} → ${hAfter})`);
+await freeCard.getByRole("button", { name: "ver menos" }).click();
+ok("descrição comprida abre inteira com 'ver mais' e volta com 'ver menos'");
+
+// Mover post-it: arrastar pela alça e conferir que a ordem persiste
+const titles = async () =>
+  (
+    await pd
+      .locator("[data-card-id]")
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.split("\n")[0]))
+  ).filter((t) => t.includes("[teste-e2e]"));
+const orderBefore = await titles();
+if (orderBefore.length < 2) fail(`esperava 2 cards de teste para arrastar, achei ${orderBefore}`);
+const dragged = pd.locator("div.group", { hasText: orderBefore[1] }).first();
+const dropTarget = pd.locator("div.group", { hasText: orderBefore[0] }).first();
+// Deixa o card de destino centralizado: arrastar não rola a página sozinho, e a
+// troca só vale depois de passar do meio do card vizinho.
+await dropTarget.evaluate((el) => el.scrollIntoView({ block: "center" }));
+await pd.waitForTimeout(400);
+const hb = (await dragged.getByTitle("Arrastar para mover o card").boundingBox())!;
+const tb = (await dropTarget.boundingBox())!;
+await pd.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+await pd.mouse.down();
+await pd.mouse.move(tb.x + tb.width / 2, tb.y + tb.height * 0.6, { steps: 15 });
+await pd.mouse.move(tb.x + tb.width / 2, tb.y + tb.height * 0.3, { steps: 10 });
+await pd.mouse.up();
+// Espera o "Salvando…" sumir: reordenar renumera o quadro no banco e leva mais de 1s.
+await pd.getByText("Salvando…").waitFor({ state: "hidden", timeout: 30000 });
+await pd.waitForTimeout(500);
+await pd.reload();
+await pd.getByRole("button", { name: "Tarefas globais" }).click();
+await pd.waitForTimeout(1000);
+const orderAfter = await titles();
+if (orderAfter[0] !== orderBefore[1]) {
+  fail(`arrastar não reordenou/persistiu: antes ${orderBefore} / depois ${orderAfter}`);
+}
+ok("card movido pela alça de arrastar e a ordem nova persistiu depois do reload");
+
+// Filtro por marcador
+await pd.getByRole("button", { name: "Aguardando IQUAMA [teste-e2e]" }).first().click();
+await pd.waitForTimeout(800);
+if (await pd.locator("div.group", { hasText: "Revisar relatório [teste-e2e]" }).count()) {
+  fail("filtro por marcador não escondeu a tarefa sem marcador");
+}
+ok("filtro por marcador mostra só as tarefas marcadas");
+await pd.getByRole("button", { name: "Todos os marcadores" }).first().click();
+await pd.waitForTimeout(500);
+
+// Calendário: a tarefa cai no dia do prazo e clicar nela abre o modal
+await pd.getByRole("button", { name: "Calendário" }).click();
+await pd.waitForTimeout(800);
+const calChip = pd.getByRole("button", { name: /Tarefa do quadro \[teste-e2e\]/ }).first();
+await calChip.waitFor({ timeout: 10000 });
+ok("aba Calendário mostra a tarefa no dia do prazo");
+await calChip.click();
+await pd.getByRole("dialog").getByLabel("Prazo", { exact: true }).waitFor({ timeout: 10000 });
+await pd.getByRole("button", { name: "Fechar" }).click();
+await pd.waitForTimeout(800);
+ok("clicar na tarefa dentro do calendário abre a tarefa");
+
+// Funcionário não gerencia marcadores
+await pg.reload();
+await pg.getByRole("button", { name: "Tarefas globais" }).click();
+await pg.waitForTimeout(800);
+if (await pg.getByRole("button", { name: "gerenciar" }).count()) {
+  fail("Guilherme está vendo o botão de gerenciar marcadores");
+}
+ok("funcionário não vê 'gerenciar marcadores' (só o Daniel)");
+
 // Privacidade: anotação do Daniel não pode aparecer
 await pg.getByRole("button", { name: "Anotações pessoais" }).click();
 const body = await pg.content();
@@ -222,7 +320,23 @@ ok("anotação pessoal do Daniel NÃO aparece para o Guilherme");
 // Screenshot da aba global do Daniel (visão de acompanhamento)
 await pd.screenshot({ path: `${SHOT}/global.png`, fullPage: true });
 
-// --- Limpeza: Daniel exclui todas as tarefas e notas de teste ---
+// --- Limpeza: Daniel exclui marcador, tarefas e notas de teste ---
+await pd.getByRole("button", { name: "Tarefas globais" }).click();
+await pd.waitForTimeout(500);
+await pd.getByRole("button", { name: "gerenciar" }).first().click();
+// O primeiro clique pede confirmação e o botão troca de título.
+await pd
+  .getByRole("dialog")
+  .getByTitle(/Excluir "Aguardando IQUAMA \[teste-e2e\]"/)
+  .click();
+await pd.getByRole("dialog").getByTitle("Clique de novo para excluir").click();
+await pd.waitForTimeout(1500);
+await pd.getByRole("dialog").getByTitle("Fechar").click();
+if (await pd.getByRole("button", { name: "Aguardando IQUAMA [teste-e2e]" }).count()) {
+  fail("marcador de teste não foi excluído");
+}
+ok("marcador excluído pelo gerenciador (confirmação em dois cliques)");
+
 await pd.waitForTimeout(500);
 while (await pd.locator("div.group", { hasText: "[teste-e2e]" }).count()) {
   const c = pd.locator("div.group", { hasText: "[teste-e2e]" }).first();
@@ -257,7 +371,8 @@ const db = new PrismaClient({
 const wiped = await db.notification.deleteMany({
   where: { message: { contains: "[teste-e2e]" } },
 });
+const wipedLabels = await db.label.deleteMany({ where: { name: { contains: "[teste-e2e]" } } });
 await db.$disconnect();
-ok(`limpeza: ${wiped.count} notificações de teste removidas`);
+ok(`limpeza: ${wiped.count} notificações e ${wipedLabels.count} marcadores de teste removidos`);
 
 console.log("\nTudo passou ✔");

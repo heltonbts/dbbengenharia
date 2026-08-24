@@ -1,20 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateTaskInput, NewItem, SessionUser, UserLite } from "@/lib/types";
+import type { CreateTaskInput, Label, NewItem, SessionUser, UserLite } from "@/lib/types";
 import AssigneeSelect, { ItemAssigneeSelect } from "./AssigneeSelect";
 import ColorButton from "./ColorButton";
+import DueDateInput from "./DueDateInput";
 import IconButton from "./IconButton";
+import LabelPicker, { LabelChips } from "./LabelPicker";
 import { CloseIcon, PinFilledIcon, PinIcon } from "./icons";
 
 export default function TaskComposer({
   me,
   users,
+  labels,
   defaultAssigneeId,
   onCreate,
 }: {
   me: SessionUser;
   users: UserLite[];
+  labels: Label[];
   defaultAssigneeId: string | null;
   onCreate: (input: CreateTaskInput) => void;
 }) {
@@ -27,6 +31,8 @@ export default function TaskComposer({
   const [color, setColor] = useState("default");
   const [pinned, setPinned] = useState(false);
   const [assigneeId, setAssigneeId] = useState<string | null>(defaultAssigneeId);
+  const [dueDate, setDueDate] = useState("");
+  const [labelIds, setLabelIds] = useState<string[]>([]);
   const ref = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
@@ -41,6 +47,8 @@ export default function TaskComposer({
         color,
         pinned,
         assigneeId,
+        dueDate,
+        labelIds,
       });
     }
     setTitle("");
@@ -50,8 +58,22 @@ export default function TaskComposer({
     setColor("default");
     setPinned(false);
     setAssigneeId(defaultAssigneeId);
+    setDueDate("");
+    setLabelIds([]);
     setExpanded(false);
-  }, [title, content, items, itemDraft, color, pinned, assigneeId, defaultAssigneeId, onCreate]);
+  }, [
+    title,
+    content,
+    items,
+    itemDraft,
+    color,
+    pinned,
+    assigneeId,
+    dueDate,
+    labelIds,
+    defaultAssigneeId,
+    onCreate,
+  ]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -111,6 +133,11 @@ export default function TaskComposer({
           rows={2}
           className="w-full resize-none bg-transparent px-4 py-1 text-sm outline-none placeholder:opacity-50"
         />
+        <LabelChips
+          labels={labels.filter((l) => labelIds.includes(l.id))}
+          onRemove={(id) => setLabelIds(labelIds.filter((x) => x !== id))}
+          className="px-4 pb-1"
+        />
         <ul className="space-y-1 px-4">
           {items.map((item, i) => (
             <li key={i} className="flex items-center gap-2 text-sm">
@@ -152,8 +179,17 @@ export default function TaskComposer({
           </li>
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ColorButton value={color} onSelect={setColor} />
+            <LabelPicker
+              labels={labels}
+              selected={labelIds}
+              isAdmin={isAdmin}
+              onToggle={(id, on) =>
+                setLabelIds(on ? [...labelIds, id] : labelIds.filter((x) => x !== id))
+              }
+            />
+            <DueDateInput value={dueDate} onChange={setDueDate} />
             {isAdmin ? (
               <AssigneeSelect users={users} value={assigneeId} onChange={setAssigneeId} />
             ) : (

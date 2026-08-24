@@ -11,12 +11,16 @@ import {
   deleteTaskItem,
   logout,
   markNotificationsRead,
+  reorderNotes,
+  reorderTasks,
+  toggleTaskLabel,
   updateNote,
   updateTask,
   updateTaskItem,
 } from "@/app/actions";
 import type {
   CreateTaskInput,
+  Label,
   Note,
   NoteInput,
   Notification,
@@ -25,6 +29,9 @@ import type {
   TaskWithUsers,
   UserLite,
 } from "@/lib/types";
+import { labelStyle } from "@/lib/labels";
+import CalendarView from "./CalendarView";
+import LabelsManager from "./LabelsManager";
 import NotificationsBell from "./NotificationsBell";
 import NoteCard from "./NoteCard";
 import NoteComposer from "./NoteComposer";
@@ -32,29 +39,37 @@ import NoteModal from "./NoteModal";
 import TaskCard from "./TaskCard";
 import TaskComposer from "./TaskComposer";
 import TaskModal from "./TaskModal";
-import { ArchiveIcon, ChevronDownIcon, SearchIcon } from "./icons";
+import { ArchiveIcon, ChevronDownIcon, SearchIcon, TagIcon } from "./icons";
 
-type View = "mine" | "global" | "notes";
+type View = "mine" | "global" | "calendar" | "notes";
 
-const VIEWS: View[] = ["mine", "global", "notes"];
+const VIEWS: View[] = ["mine", "global", "calendar", "notes"];
 
 const TABS: [View, string][] = [
   ["mine", "Minhas tarefas"],
   ["global", "Tarefas globais"],
+  ["calendar", "Calendário"],
   ["notes", "Anotações pessoais"],
 ];
 
 const PANEL_PCT = 100 / 3;
 
+/** Só três painéis existem na pista (anterior, atual, próximo) — a lista de abas circula. */
+const step = (index: number, dir: number) => VIEWS[(index + dir + VIEWS.length) % VIEWS.length];
+
+type CardOrder = { key: string; ids: string[] } | null;
+
 export default function TasksApp({
   me,
   users,
+  labels,
   tasks,
   notes,
   notifications,
 }: {
   me: SessionUser;
   users: UserLite[];
+  labels: Label[];
   tasks: TaskWithUsers[];
   notes: Note[];
   notifications: Notification[];
@@ -63,11 +78,23 @@ export default function TasksApp({
   const [view, setView] = useState<View>("mine");
   const [showArchived, setShowArchived] = useState(false);
   const [personFilter, setPersonFilter] = useState<string | null>(null);
+  const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const [managingLabels, setManagingLabels] = useState(false);
   // Ocultar checklists para compactar o quadro: chave global + exceções por tarefa.
   const [hideAllItems, setHideAllItems] = useState(false);
   const [collapseOverride, setCollapseOverride] = useState<Record<string, boolean>>({});
+  // Arrastar card: ordem otimista da lista mexida + id do card na mão.
+  const [cardOrder, setCardOrder] = useState<CardOrder>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const orderRef = useRef<CardOrder>(null);
+  const dragRef = useRef<{
+    key: string;
+    kind: "task" | "note";
+    id: string;
+    startIds: string[];
+  } | null>(null);
   // Navegação estilo canvas: arrastar entre as abas, circular (a da ponta dá a volta).
   const [dragX, setDragX] = useState(0);
   const [settle, setSettle] = useState<{ dir: -1 | 0 | 1 } | null>(null);
@@ -84,7 +111,7 @@ export default function TasksApp({
     return () => clearInterval(t);
   }, [router]);
 
-  const run = (fn: () => Promise<void>) => startTransition(async () => fn());
+  const run = (fn: () => Promise<unknown>) => startTransition(async () => void (await fn()));
   const q = query.trim().toLowerCase();
 
   const mineItems = (task: TaskWithUsers) =>
@@ -104,6 +131,7 @@ export default function TasksApp({
     t.title.toLowerCase().includes(q) ||
     t.content.toLowerCase().includes(q) ||
     (t.assignee?.name.toLowerCase().includes(q) ?? false) ||
+    t.labels.some((l) => l.name.toLowerCase().includes(q)) ||
     t.items.some((i) => i.text.toLowerCase().includes(q));
 
   const visibleTasksFor = (v: View) =>
@@ -112,9 +140,10 @@ export default function TasksApp({
         (t) =>
           t.archived === showArchived &&
           (v === "mine" ? t.assigneeId === me.id || mineItems(t).length > 0 : true) &&
-          (v === "global" && personFilter
+          (v !== "mine" && personFilter
             ? t.assigneeId === personFilter || t.items.some((i) => i.assigneeId === personFilter)
-            : true)
+            : true) &&
+          (labelFilter ? t.labels.some((l) => l.id === labelFilter) : true)
       )
       .map((t) => taskForView(t, v))
       .filter(matchTask);
@@ -144,6 +173,8 @@ export default function TasksApp({
       ),
     onProgressCommentItem: (itemId: string, progressReason: string) =>
       run(() => updateTaskItem(itemId, { progressReason })),
+    onToggleLabel: (taskId: string, labelId: string, on: boolean) =>
+      run(() => toggleTaskLabel(taskId, labelId, on)),
   };
 
   const isCollapsed = (taskId: string) => collapseOverride[taskId] ?? hideAllItems;
@@ -154,9 +185,90 @@ export default function TasksApp({
     onDelete: (id: string) => run(() => deleteNote(id)),
   };
 
+  // ---------- Arrastar card (alça) ----------
+
+  const setOrder = useCallback((next: CardOrder) => {
+    orderRef.current = next;
+    setCardOrder(next);
+  }, []);
+
+  const beginDrag = (
+    key: string,
+    kind: "task" | "note",
+    id: string,
+    ids: string[],
+    e: React.PointerEvent
+  ) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dragRef.current = { key, kind, id, startIds: ids };
+    setOrder({ key, ids });
+    setDraggingId(id);
+  };
+
+  // Listeners montados uma vez só: se o React ainda não processou o pointerdown,
+  // um arrasto rápido ainda é captado (dragRef é preenchido de forma síncrona).
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const d = dragRef.current;
+      const cur = orderRef.current;
+      if (!d || !cur) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const over = el?.closest("[data-card-id]") as HTMLElement | null;
+      const overId = over?.getAttribute("data-card-id");
+      if (!over || !overId || overId === d.id || !cur.ids.includes(overId)) return;
+      const from = cur.ids.indexOf(d.id);
+      const to = cur.ids.indexOf(overId);
+      // Só troca depois de passar do meio do card vizinho — senão pairar em cima
+      // dele fica trocando ida e volta a cada pixel.
+      const rect = over.getBoundingClientRect();
+      const mine = document.querySelector(`[data-card-id="${d.id}"]`)?.getBoundingClientRect();
+      const sameRow =
+        !!mine && Math.abs(mine.top - rect.top) < Math.min(mine.height, rect.height) / 2;
+      const forward = from < to;
+      const pos = sameRow ? e.clientX : e.clientY;
+      const middle = sameRow ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
+      if (forward ? pos < middle : pos > middle) return;
+      const ids = cur.ids.filter((x) => x !== d.id);
+      ids.splice(forward ? ids.indexOf(overId) + 1 : ids.indexOf(overId), 0, d.id);
+      setOrder({ key: cur.key, ids });
+    };
+    const onUp = () => {
+      const d = dragRef.current;
+      const cur = orderRef.current;
+      if (!d) return;
+      dragRef.current = null;
+      setDraggingId(null);
+      if (!cur || cur.ids.join() === d.startIds.join()) return setOrder(null);
+      // Segura a ordem nova na tela até o servidor devolver a lista já reordenada.
+      startTransition(async () => {
+        await (d.kind === "task" ? reorderTasks(cur.ids) : reorderNotes(cur.ids));
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [setOrder]);
+
+  useEffect(() => {
+    if (!isPending && !draggingId && orderRef.current) setOrder(null);
+  }, [isPending, draggingId, setOrder]);
+
+  const sortByDrag = <T extends { id: string }>(key: string, list: T[]): T[] => {
+    if (cardOrder?.key !== key) return list;
+    const rank = new Map(cardOrder.ids.map((id, i) => [id, i]));
+    return [...list].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+  };
+
+  // ---------- Navegação entre abas ----------
+
   const idx = VIEWS.indexOf(view);
   // Ordem circular: [anterior, atual, próxima] — arrastar sempre encontra vizinho dos dois lados.
-  const panels: View[] = [VIEWS[(idx + 2) % 3], view, VIEWS[(idx + 1) % 3]];
+  const panels: View[] = [step(idx, -1), view, step(idx, 1)];
 
   const go = useCallback((dir: -1 | 1) => {
     setSettle((s) => s ?? { dir });
@@ -165,7 +277,7 @@ export default function TasksApp({
   // Setas do teclado também navegam (fora de inputs e modais).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editingTaskId || editingNote) return;
+      if (editingTaskId || editingNote || managingLabels) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (e.key === "ArrowRight") go(1);
@@ -173,12 +285,12 @@ export default function TasksApp({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, editingTaskId, editingNote]);
+  }, [go, editingTaskId, editingNote, managingLabels]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (settle || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (settle || draggingId || (e.pointerType === "mouse" && e.button !== 0)) return;
     const el = e.target as HTMLElement;
-    if (el.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (el.closest("input, textarea, select, [contenteditable='true'], [data-drag-handle]")) return;
     pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, active: false };
   };
 
@@ -213,7 +325,7 @@ export default function TasksApp({
 
   const onTrackTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.propertyName !== "transform" || !settle) return;
-    if (settle.dir !== 0) setView(VIEWS[(idx + settle.dir + 3) % 3]);
+    if (settle.dir !== 0) setView(step(idx, settle.dir));
     setDragX(0);
     setSettle(null);
   };
@@ -222,7 +334,7 @@ export default function TasksApp({
   useEffect(() => {
     if (!settle) return;
     const t = setTimeout(() => {
-      if (settle.dir !== 0) setView(VIEWS[(VIEWS.indexOf(view) + settle.dir + 3) % 3]);
+      if (settle.dir !== 0) setView(step(VIEWS.indexOf(view), settle.dir));
       setDragX(0);
       setSettle(null);
     }, 450);
@@ -236,7 +348,93 @@ export default function TasksApp({
       }
     : { transform: `translateX(calc(${dragX}px - ${PANEL_PCT}%))`, transition: "none" };
 
+  const chipClass = (on: boolean) =>
+    `rounded-full px-3 py-1 text-xs font-medium transition ${
+      on
+        ? "bg-neutral-700 text-white dark:bg-neutral-200 dark:text-neutral-900"
+        : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
+    }`;
+
+  const renderFilters = (v: View) => (
+    <div className="mb-4 space-y-1.5">
+      {v !== "mine" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs opacity-60">Pessoa:</span>
+          <button
+            type="button"
+            aria-label="Todas as pessoas"
+            onClick={() => setPersonFilter(null)}
+            className={chipClass(personFilter === null)}
+          >
+            Todos
+          </button>
+          {users.map((u) => (
+            <button
+              key={u.id}
+              type="button"
+              onClick={() => setPersonFilter(personFilter === u.id ? null : u.id)}
+              className={chipClass(personFilter === u.id)}
+            >
+              {u.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* Sem marcador nenhum sobra só o atalho do Daniel para criar o primeiro. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {labels.length > 0 && (
+          <>
+            <span className="mr-1 text-xs opacity-60">Marcador:</span>
+            <button
+              type="button"
+              aria-label="Todos os marcadores"
+              onClick={() => setLabelFilter(null)}
+              className={chipClass(labelFilter === null)}
+            >
+              Todos
+            </button>
+            {labels.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => setLabelFilter(labelFilter === l.id ? null : l.id)}
+                className={`flex items-center gap-1 ${chipClass(labelFilter === l.id)}`}
+              >
+                <span className={`h-2 w-2 rounded-full ${labelStyle(l.color).dot}`} />
+                {l.name}
+              </button>
+            ))}
+          </>
+        )}
+        {me.role === "ADMIN" && (
+          <button
+            type="button"
+            onClick={() => setManagingLabels(true)}
+            title="Criar, renomear e excluir marcadores"
+            className="flex items-center gap-1 rounded-full px-2 py-1 text-xs opacity-60 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+          >
+            <TagIcon className="h-3.5 w-3.5" />
+            gerenciar
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
   const renderPanel = (v: View) => {
+    if (v === "calendar") {
+      return (
+        <div key={v} className="w-1/3 min-w-0 shrink-0">
+          {renderFilters(v)}
+          <CalendarView
+            tasks={visibleTasksFor(v)}
+            me={me}
+            onOpenTask={(taskId) => setEditingTaskId(taskId)}
+          />
+        </div>
+      );
+    }
+
     const isNotesView = v === "notes";
     const list: (Note | TaskWithUsers)[] = isNotesView ? visibleNotes : visibleTasksFor(v);
     const pinnedCount = list.filter((i) => i.pinned).length;
@@ -252,36 +450,7 @@ export default function TasksApp({
 
     return (
       <div key={v} className="w-1/3 min-w-0 shrink-0">
-        {v === "global" && (
-          <div className="mb-4 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs opacity-60">Pessoa:</span>
-            <button
-              type="button"
-              onClick={() => setPersonFilter(null)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                personFilter === null
-                  ? "bg-neutral-700 text-white dark:bg-neutral-200 dark:text-neutral-900"
-                  : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
-              }`}
-            >
-              Todos
-            </button>
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => setPersonFilter(personFilter === u.id ? null : u.id)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  personFilter === u.id
-                    ? "bg-neutral-700 text-white dark:bg-neutral-200 dark:text-neutral-900"
-                    : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
-                }`}
-              >
-                {u.name}
-              </button>
-            ))}
-          </div>
-        )}
+        {!isNotesView && renderFilters(v)}
 
         {!showArchived &&
           (isNotesView ? (
@@ -290,6 +459,7 @@ export default function TasksApp({
             <TaskComposer
               me={me}
               users={users}
+              labels={labels}
               defaultAssigneeId={v === "mine" ? me.id : null}
               onCreate={(input: CreateTaskInput) => run(() => createTask(input))}
             />
@@ -300,8 +470,13 @@ export default function TasksApp({
         )}
 
         {(["pinned", "others"] as const).map((section) => {
-          const sectionList = list.filter((i) => (section === "pinned" ? i.pinned : !i.pinned));
+          const key = `${v}:${section}`;
+          const sectionList = sortByDrag(
+            key,
+            list.filter((i) => (section === "pinned" ? i.pinned : !i.pinned))
+          );
           if (sectionList.length === 0) return null;
+          const ids = sectionList.map((i) => i.id);
           return (
             <section key={section} className="mb-6">
               {pinnedCount > 0 && (
@@ -315,9 +490,11 @@ export default function TasksApp({
                       <NoteCard
                         key={note.id}
                         note={note}
+                        dragging={draggingId === note.id}
                         onOpen={() => setEditingNote(note)}
                         onChange={(input) => noteHandlers.onChange(note.id, input)}
                         onDelete={() => noteHandlers.onDelete(note.id)}
+                        onDragStart={(e) => beginDrag(key, "note", note.id, ids, e)}
                       />
                     ))
                   : (sectionList as TaskWithUsers[]).map((task) => (
@@ -325,7 +502,9 @@ export default function TasksApp({
                         key={task.id}
                         task={task}
                         me={me}
+                        labels={labels}
                         collapsed={isCollapsed(task.id)}
+                        dragging={draggingId === task.id}
                         onToggleCollapsed={() => toggleCollapsed(task.id)}
                         onOpen={() => setEditingTaskId(task.id)}
                         onChange={(input) => taskHandlers.onChange(task.id, input)}
@@ -333,6 +512,13 @@ export default function TasksApp({
                         onToggleItem={taskHandlers.onToggleItem}
                         onFailItem={taskHandlers.onFailItem}
                         onProgressItem={taskHandlers.onProgressItem}
+                        onToggleLabel={(labelId, on) =>
+                          taskHandlers.onToggleLabel(task.id, labelId, on)
+                        }
+                        onManageLabels={
+                          me.role === "ADMIN" ? () => setManagingLabels(true) : undefined
+                        }
+                        onDragStart={(e) => beginDrag(key, "task", task.id, ids, e)}
                       />
                     ))}
               </div>
@@ -478,6 +664,7 @@ export default function TasksApp({
           task={editingTask}
           me={me}
           users={users}
+          labels={labels}
           onSave={(input) => taskHandlers.onChange(editingTask.id, input)}
           onDelete={() => taskHandlers.onDelete(editingTask.id)}
           onClose={() => setEditingTaskId(null)}
@@ -490,6 +677,8 @@ export default function TasksApp({
           onDeleteItem={taskHandlers.onDeleteItem}
           onAddItem={(text) => run(() => addTaskItem(editingTask.id, text))}
           onAssignItem={taskHandlers.onAssignItem}
+          onToggleLabel={(labelId, on) => taskHandlers.onToggleLabel(editingTask.id, labelId, on)}
+          onManageLabels={me.role === "ADMIN" ? () => setManagingLabels(true) : undefined}
         />
       )}
       {editingNote && (
@@ -500,6 +689,7 @@ export default function TasksApp({
           onClose={() => setEditingNote(null)}
         />
       )}
+      {managingLabels && <LabelsManager labels={labels} onClose={() => setManagingLabels(false)} />}
     </div>
   );
 }

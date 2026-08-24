@@ -1,15 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { daysUntil, dueLabel } from "@/lib/dates";
 import { canEditTask, canEditTaskItem } from "@/lib/permissions";
-import type { SessionUser, TaskInput, TaskItemWithUser, TaskWithUsers } from "@/lib/types";
+import type { Label, SessionUser, TaskInput, TaskItemWithUser, TaskWithUsers } from "@/lib/types";
 import ColorButton from "./ColorButton";
+import ExpandableText from "./ExpandableText";
 import IconButton from "./IconButton";
+import LabelPicker, { LabelChips } from "./LabelPicker";
 import {
   ArchiveIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
+  DragIcon,
   EditIcon,
   PinFilledIcon,
   PinIcon,
@@ -133,7 +138,9 @@ export function FailCircle({
 export default function TaskCard({
   task,
   me,
+  labels,
   collapsed = false,
+  dragging = false,
   onToggleCollapsed,
   onOpen,
   onChange,
@@ -141,10 +148,15 @@ export default function TaskCard({
   onToggleItem,
   onFailItem,
   onProgressItem,
+  onToggleLabel,
+  onManageLabels,
+  onDragStart,
 }: {
   task: TaskWithUsers;
   me: SessionUser;
+  labels: Label[];
   collapsed?: boolean;
+  dragging?: boolean;
   onToggleCollapsed?: () => void;
   onOpen: () => void;
   onChange: (input: TaskInput) => void;
@@ -152,6 +164,9 @@ export default function TaskCard({
   onToggleItem: (itemId: string, done: boolean) => void;
   onFailItem: (itemId: string, failed: boolean) => void;
   onProgressItem: (itemId: string, inProgress: boolean, progressReason?: string) => void;
+  onToggleLabel: (labelId: string, on: boolean) => void;
+  onManageLabels?: () => void;
+  onDragStart?: (e: React.PointerEvent) => void;
 }) {
   const canEdit = canEditTask(me, task);
   const doneItems = task.items.filter((i) => i.done).length;
@@ -174,8 +189,27 @@ export default function TaskCard({
 
   return (
     <div
-      className={`note-${task.color} group relative mb-3 break-inside-avoid rounded-lg border border-black/15 p-3 transition-shadow hover:shadow-md dark:border-white/15`}
+      data-card-id={task.id}
+      className={`note-${task.color} group relative mb-3 break-inside-avoid rounded-lg border border-black/15 p-3 transition-shadow hover:shadow-md dark:border-white/15 ${
+        dragging ? "opacity-60 shadow-lg ring-2 ring-violet-500" : ""
+      }`}
     >
+      {onDragStart && (
+        <button
+          type="button"
+          data-drag-handle
+          title="Arrastar para mover o card"
+          aria-label="Arrastar para mover o card"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onDragStart(e);
+          }}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute top-1 z-10 ${canEdit ? "right-9" : "right-1"} cursor-grab touch-none rounded-full p-2 opacity-0 transition group-hover:opacity-60 active:cursor-grabbing`}
+        >
+          <DragIcon className="h-4 w-4" />
+        </button>
+      )}
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5">
           <CheckCircle
@@ -189,18 +223,21 @@ export default function TaskCard({
           className={`min-w-0 flex-1 cursor-pointer ${task.done ? "opacity-60" : ""}`}
         >
           {task.title && (
-            <h3 className={`mb-1 pr-6 font-medium break-words ${task.done ? "line-through" : ""}`}>
+            <h3 className={`mb-1 pr-14 font-medium break-words ${task.done ? "line-through" : ""}`}>
               {task.title}
             </h3>
           )}
-          {task.content && (
-            <p className="line-clamp-6 text-sm break-words whitespace-pre-wrap">{task.content}</p>
-          )}
+          {task.content && <ExpandableText text={task.content} clampClass="line-clamp-6" />}
           {!task.title && !task.content && totalItems === 0 && (
             <p className="text-sm opacity-50">Tarefa vazia</p>
           )}
         </div>
       </div>
+      <LabelChips
+        labels={task.labels}
+        onRemove={canEdit ? (labelId) => onToggleLabel(labelId, false) : undefined}
+        className="mt-2 pl-7"
+      />
       {totalItems > 0 && !collapsed && (
         <ul className="mt-2 space-y-1.5 pl-7">
           {task.items.map((item) => (
@@ -275,6 +312,23 @@ export default function TaskCard({
         </ul>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7 text-xs">
+        {task.dueDate && (
+          <span
+            title={`Prazo: ${dueLabel(task.dueDate)}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+              task.done
+                ? "bg-black/10 opacity-60 dark:bg-white/15"
+                : daysUntil(task.dueDate) < 0
+                  ? "bg-red-600/20 text-red-800 dark:text-red-300"
+                  : daysUntil(task.dueDate) <= 2
+                    ? "bg-amber-500/25 text-amber-900 dark:text-amber-200"
+                    : "bg-black/10 dark:bg-white/15"
+            }`}
+          >
+            <CalendarIcon className="h-3 w-3" />
+            {dueLabel(task.dueDate)}
+          </span>
+        )}
         {totalItems > 0 && onToggleCollapsed && (
           <button
             type="button"
@@ -330,7 +384,7 @@ export default function TaskCard({
       </div>
       {canEdit && (
         <div
-          className={`absolute top-1 right-1 transition ${task.pinned ? "" : "opacity-0 group-hover:opacity-100"}`}
+          className={`absolute top-1 right-1 z-10 transition ${task.pinned ? "" : "opacity-0 group-hover:opacity-100"}`}
         >
           <IconButton
             title={task.pinned ? "Desafixar" : "Fixar"}
@@ -346,6 +400,13 @@ export default function TaskCard({
         </IconButton>
         {canEdit && (
           <>
+            <LabelPicker
+              labels={labels}
+              selected={task.labels.map((l) => l.id)}
+              isAdmin={me.role === "ADMIN"}
+              onToggle={onToggleLabel}
+              onManage={onManageLabels}
+            />
             <ColorButton value={task.color} onSelect={(color) => onChange({ color })} />
             <IconButton
               title={task.archived ? "Desarquivar" : "Arquivar"}
